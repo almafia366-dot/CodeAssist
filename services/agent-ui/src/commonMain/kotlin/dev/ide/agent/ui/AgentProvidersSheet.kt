@@ -96,6 +96,8 @@ import dev.ide.ui.theme.Ide
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
+private const val OPENCODE_PROVIDER = "opencode"
+
 /**
  * The AI provider / key manager, as a full-screen page (the app's [ExpressiveScaffold], over the whole window rather
  * than inside the chat panel). CodeAssist Free AI leads as its own card: the sign-in, or the points and the
@@ -164,6 +166,7 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                             onSetBackupKeys = { backend.agent.setProviderBackupKeys(provider.id, it) },
                             onSetGateway = { url, model, ca -> backend.agent.setGateway(url, model, ca) },
                             onFetchGatewayModels = { backend.agent.fetchGatewayModels() },
+                            onCheckOpenCode = { backend.agent.checkOpenCode() },
                             signIn = if (provider.id == OPENROUTER && backend.agent.openRouterSignInSupported()) {
                                 { OpenRouterSignInBlock(backend, signIn) }
                             } else {
@@ -230,12 +233,14 @@ private fun ProviderCard(
     onSetGateway: (String, String, String) -> Unit,
     /** Reads the gateway's model list with the saved settings; null when it could not be read. */
     onFetchGatewayModels: suspend () -> List<UiAgentModel>?,
+    onCheckOpenCode: suspend () -> Boolean,
     /** A browser sign-in offered above the key field (OpenRouter), or null. */
     signIn: (@Composable () -> Unit)? = null,
 ) {
     val isGateway = provider.id == "gateway"
-    // CodeAssist Free AI runs on the store sign-in, not a key: its card shows the wallet instead of key fields.
-    val keyless = provider.id == FREE_AI_PROVIDER
+    val isOpenCode = provider.id == OPENCODE_PROVIDER
+    // CodeAssist Free AI and OpenCode do not require an API key in this app.
+    val keyless = provider.id == FREE_AI_PROVIDER || isOpenCode
     // Keyed on the stored key too: a browser sign-in replaces it while the sheet is open.
     var key by remember(provider.id, provider.apiKey) { mutableStateOf(provider.apiKey) }
     var backups by remember(provider.id) { mutableStateOf(provider.backupKeys) }
@@ -243,9 +248,12 @@ private fun ProviderCard(
     var model by remember(provider.id) { mutableStateOf(gatewayModel) }
     var caCert by remember(provider.id) { mutableStateOf(gatewayCaCert) }
     // A gateway is often a local server that takes no key, so its URL alone makes it usable.
-    val hasKey = if (isGateway) baseUrl.isNotBlank() else key.isNotBlank() || backups.any { it.isNotBlank() }
+    val hasKey = if (isGateway) baseUrl.isNotBlank() else if (keyless) true else key.isNotBlank() || backups.any { it.isNotBlank() }
     val shape = RoundedCornerShape(Ca.radius.md)
     val scheme = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var openCodeChecking by remember { mutableStateOf(false) }
+    var openCodeConnected by remember { mutableStateOf<Boolean?>(null) }
     // A selected card is a tonal container, so its text and its radio dot take the container's own content
     // colour. Leaving them on onSurface is the classic pairing slip: legible in one theme, muddy in the other.
     val container = if (selected) scheme.secondaryContainer else scheme.surfaceContainerHigh
@@ -284,6 +292,33 @@ private fun ProviderCard(
         }
         if (expanded) {
             signIn?.invoke()
+            if (isOpenCode) {
+                Text(
+                    "Uses the OpenCode server already running on this device: http://127.0.0.1:4098",
+                    color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall,
+                )
+                PrimaryButton(
+                    if (openCodeChecking) "Checking…" else "Test OpenCode connection",
+                    onClick = {
+                        if (!openCodeChecking) {
+                            openCodeChecking = true
+                            scope.launch {
+                                openCodeConnected = onCheckOpenCode()
+                                openCodeChecking = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = CaIcons.sparkle,
+                )
+                openCodeConnected?.let { connected ->
+                    Text(
+                        if (connected) "OpenCode server is reachable." else "Cannot reach OpenCode. Start it in AndiCode and check its server port.",
+                        color = if (connected) scheme.tertiary else scheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
             if (!keyless) {
                 SecretField(key, stringResource(if (isGateway) Res.string.chat_api_key_optional else Res.string.chat_api_key), provider.keyPlaceholder) { key = it; onSetKey(it) }
                 provider.keyUrl?.let { url ->
