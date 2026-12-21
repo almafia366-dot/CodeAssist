@@ -66,11 +66,7 @@ internal class OpenCodeClient(
             }
             if (!agent.isNullOrBlank()) put("agent", agent)
         }
-        request("POST", "/session/${session.id}/prompt", body)
-        request("POST", "/experimental/session/${session.id}/wait")
-        val messages = requestArray("/session/${session.id}/message")
-        val latest = messages.lastOrNull()?.jsonObject
-            ?: throw IOException("OpenCode finished without returning a message.")
+        val latest = request("POST", "/session/${session.id}/prompt", body)
         val parts = latest["parts"]?.jsonArray.orEmpty()
         val answer = parts.mapNotNull { part ->
             val obj = part.jsonObject
@@ -80,8 +76,6 @@ internal class OpenCodeClient(
         }.joinToString("")
         Reply(answer, latest)
     }
-
-    private fun requestArray(path: String): JsonArray = requestElement("GET", path).jsonArray
 
     private fun request(
         method: String,
