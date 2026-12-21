@@ -24,7 +24,7 @@ import kotlinx.serialization.json.put
 internal class OpenCodeClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val connectTimeoutMs: Int = 5_000,
-    private val readTimeoutMs: Int = 120_000,
+    private val readTimeoutMs: Int = 600_000,
 ) {
     data class Session(val id: String)
     data class Reply(val text: String, val raw: JsonObject)
@@ -48,6 +48,10 @@ internal class OpenCodeClient(
         request("GET", "/global/health").let {
             it["healthy"]?.jsonPrimitive?.content == "true" || it.containsKey("version")
         }
+    }
+
+    suspend fun abort(session: Session) = withContext(Dispatchers.IO) {
+        request("POST", "/session/${session.id}/abort")
     }
 
     suspend fun createSession(title: String? = null): Session = withContext(Dispatchers.IO) {
