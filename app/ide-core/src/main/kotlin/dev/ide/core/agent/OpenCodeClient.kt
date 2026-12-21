@@ -45,7 +45,9 @@ internal class OpenCodeClient(
     }
 
     suspend fun health(): Boolean = withContext(Dispatchers.IO) {
-        request("GET", "/global/health").let { it.optString("healthy") == "true" || it.containsKey("version") }
+        request("GET", "/global/health").let {
+            it["healthy"]?.jsonPrimitive?.content == "true" || it.containsKey("version")
+        }
     }
 
     suspend fun createSession(title: String? = null): Session = withContext(Dispatchers.IO) {
