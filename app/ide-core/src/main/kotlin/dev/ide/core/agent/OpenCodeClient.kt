@@ -28,6 +28,21 @@ internal class OpenCodeClient(
 ) {
     data class Session(val id: String)
     data class Reply(val text: String, val raw: JsonObject)
+    data class ModelChoice(val id: String, val name: String)
+
+    suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
+        val response = request("GET", "/provider")
+        response["providers"]?.jsonArray.orEmpty().flatMap { providerValue ->
+            val provider = providerValue.jsonObject
+            val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
+            val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
+            val modelMap = provider["models"]?.jsonObject ?: return@flatMap emptyList()
+            modelMap.entries.map { (modelId, modelValue) ->
+                val modelName = modelValue.jsonObject["name"]?.jsonPrimitive?.content ?: modelId
+                ModelChoice("$providerId/$modelId", "$providerName · $modelName")
+            }
+        }.sortedBy { it.name.lowercase() }
+    }
 
     suspend fun health(): Boolean = withContext(Dispatchers.IO) {
         request("GET", "/global/health").let { it.optString("healthy") == "true" || it.containsKey("version") }
