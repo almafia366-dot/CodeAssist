@@ -280,7 +280,7 @@ private fun ProviderCard(
             } else if (!hasKey) {
                 Chip(stringResource(Res.string.chat_provider_not_set_up))
             }
-            if (hasKey) {
+            if (hasKey && (!isOpenCode || openCodeConnected == true)) {
                 // A solid tonal pair rather than a tinted wash of the status green: Material has no success
                 // container, and tertiary is the role that reads as a positive state at full opacity.
                 Chip(
