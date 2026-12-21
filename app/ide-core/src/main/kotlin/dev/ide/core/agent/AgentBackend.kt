@@ -1200,7 +1200,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         _chatState.update {
             it.copy(
                 messages = it.messages +
-                    UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments) +
+                    (if (appendUser) listOf(UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments)) else emptyList()) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
                 pendingAttachments = emptyList(),
@@ -1215,7 +1215,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         }
     }
 
-    private fun sendOpenCode(text: String) {
+    private fun sendOpenCode(text: String, appendUser: Boolean = true) {
         val attachments = _chatState.value.pendingAttachments
         val userId = msgIds.incrementAndGet()
         val assistantId = msgIds.incrementAndGet()
@@ -1283,7 +1283,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             if (lastAssistant?.isError == true) {
                 _chatState.update { state -> state.copy(messages = state.messages.filterNot { it.id == lastAssistant.id }) }
             }
-            sendOpenCode(lastPrompt)
+            sendOpenCode(lastPrompt, appendUser = false)
             return
         }
         if (_chatState.value.busy) return
