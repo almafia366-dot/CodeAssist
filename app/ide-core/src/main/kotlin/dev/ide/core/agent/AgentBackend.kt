@@ -806,7 +806,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             apiKey = pref("gatewayKey").orEmpty(),
             backupKeys = backupKeys(GATEWAY),
         )
-        val configured = cfg.ready
+        val configured = cfg.ready || cfg.selectedId == OPENCODE
         val openCodeProvider = UiAgentProvider(
             OPENCODE, "OpenCode (local)", emptyList(), "",
         )
@@ -1012,8 +1012,14 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
 
+    override suspend fun checkOpenCode(): Boolean = runCatching { openCode.health() }.getOrDefault(false)
+
     override fun refreshModels() {
         val cfg = resolveConfig()
+        if (cfg.selectedId == OPENCODE) {
+            _models.value = emptyList()
+            return
+        }
         val provider = registry.provider(cfg.clientProviderId) ?: return
         val key = cfg.keys.firstOrNull().orEmpty()
         if (!cfg.ready) {
