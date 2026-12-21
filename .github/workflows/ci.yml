@@ -1,0 +1,305 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # 04:00 UTC nightly, for the emulator job below — it is too slow to sit on every push. The other jobs skip
+    # scheduled runs: they already ran on the push that put the commit on main.
+    - cron: "0 4 * * *"
+
+# Build and test only the pure-Kotlin/JVM framework. The IDE shells (:ide-ui/:ide-core/:ide-desktop/
+# :ide-android) apply the Compose/Android Gradle plugins, which need the Android SDK even to configure;
+# CI_CORE_ONLY drops them from settings.gradle.kts so CI needs no SDK provisioning. The framework is the
+# part carrying the unit tests + completion regression suites, and nothing in it depends on the shells.
+env:
+  CI_CORE_ONLY: "true"
+  # The completion quality baselines come from the platform `jrt` class library, so they're tied to the JDK
+  # MAJOR version. Pin it to match the version the committed baselines were recorded on (JBR 25 locally).
+  JAVA_VERSION: "25"
+
+# The nightly gets its own group so it never cancels (or is cancelled by) a push run on main.
+concurrency:
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Framework tests + completion quality
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'schedule' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Disable Kotlin incremental compilation for CI. One-shot CI builds gain nothing from it, and a
+      # restored incremental-compilation cache can produce phantom "unresolved reference" errors after the
+      # classpath changes (a clean build of the same commit compiles fine). Full compilation is robust.
+      - name: Disable Kotlin incremental compilation (CI)
+        run: |
+          mkdir -p ~/.gradle
+          echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
+
+      # 1) The fast correctness gate: every framework unit test. Regression suites are @Tag("regression")
+      #    and excluded from `test`, so this stays quick.
+      - name: Unit tests
+        run: ./gradlew test --console=plain --stacktrace
+
+      # `test` is a Kotlin/JVM task name; a multiplatform module has `jvmTest` instead, so the aggregate
+      # above walks straight past every one of them. Named explicitly, or their suites do not run at all.
+      # (These are the JVM targets of those modules; their iOS targets are the `ios` job below.)
+      #
+      # :kotlin-classfile reads compiled output from the step above as one of its two corpora, so it has
+      # to follow `test` rather than stand on its own.
+      - name: Multiplatform suites (the Kotlin backend, dependency resolution, syntax, class files, the model)
+        run: >-
+          ./gradlew :kotlin-syntax:jvmTest :kotlin-classfile:jvmTest
+          :model-api:jvmTest :lang-kotlin-index:jvmTest :index-impl:jvmTest
+          :language-api:jvmTest :lang-kotlin:jvmTest :deps-impl:jvmTest
+          :project-templates:jvmTest
+          --console=plain --stacktrace
+
+      # The rest of the multiplatform modules, for the same reason. These were never named, so nothing ran
+      # them: the suites below went unexecuted long enough for :interp-compose's fixtures to stop compiling
+      # against KotlinSymbolService and for a `Files.writeString` (on no Android release at all) to reach
+      # :ide-core past :platform-core's own API-floor gate. Anything with a `desktopTest`/`jvmTest` source
+      # set belongs in one of these two lists.
+      # These modules are the Compose/AGP shells that CI_CORE_ONLY leaves out of the build, so this step turns
+      # the full module set back on, and the shells need an Android SDK even to configure.
+      - name: Set up Android SDK (the shells need one to configure)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
+
+      - name: Multiplatform suites (UI, preview interpreter, store, the model bridge)
+        env:
+          CI_CORE_ONLY: "false"
+        run: >-
+          ./gradlew :ide-ui:desktopTest :ide-ui-core:desktopTest :ide-ui-components:desktopTest
+          :ide-ui-editor:desktopTest :ide-ui-screens:desktopTest :agent-ui:desktopTest
+          :interp-compose:desktopTest
+          :platform-core:jvmTest :project-model-impl:jvmTest :model-bridge:jvmTest
+          :store-bridge:jvmTest :store-impl:jvmTest
+          --console=plain --stacktrace
+
+      # An indexer whose output changed has to change its version: the version is what the segments already on
+      # devices, the ones bundled in the APK and the ones in the public index repository (codeassist-dex, whose
+      # flavor is a digest of the versions) are all regenerated from. :ide-core is a shell, so it is named here.
+      - name: Index format guard (an indexer's output only changes with its version)
+        env:
+          CI_CORE_ONLY: "false"
+        run: ./gradlew :ide-core:test --tests '*IndexFormatFingerprintTest' --console=plain --stacktrace
+
+      # 2) The quality gates: deterministic given the pinned JDK (same `jrt` class library + fixed indexes),
+      #    so they gate ranking/recall regressions. One unambiguous invocation per module.
+      - name: Java completion quality (lang-java)
+        run: ./gradlew :lang-java:regressionTest --tests '*JavaCompletionQualityTest*' --console=plain --stacktrace
+
+      - name: Index ranking quality (index-impl)
+        run: ./gradlew :index-impl:regressionTest --tests '*IndexQualityTest*' --console=plain --stacktrace
+
+      # The Kotlin backend's suites: completion quality, plus the allocation per keystroke of analysis,
+      # completion and preview lowering. Allocation does not depend on the runner's speed the way latency
+      # does, so `bench.gate` lets only those kinds fail the step; the latency rows still print in the log.
+      - name: Kotlin completion quality + per-keystroke allocation (lang-kotlin)
+        run: ./gradlew :lang-kotlin:regressionTest -Dbench.gate=alloc,quality,count --console=plain --stacktrace
+
+      # The dogfooding milestone: the IDE's own build engine compiles + runs a large multi-module Java
+      # project and rebuilds it incrementally. Correctness + incremental task count are deterministic
+      # (machine-independent); the full-build wall time is gated only by a wide trend + catastrophe ceiling.
+      - name: Build engine — large multi-module build & incremental scaling
+        run: ./gradlew :jvm-build:regressionTest --console=plain --stacktrace
+
+      # Latency / memory / per-query benchmarks are intentionally NOT gated in CI: they measure wall-clock
+      # time and retained heap, which are machine-dependent (a shared CI runner is far slower than the
+      # machine the baselines were recorded on, and the heap probe is unreliable under CI's JVM). Run them
+      # locally on a stable machine via `./gradlew :lang-kotlin:regressionTest :index-impl:regressionTest`.
+      # CI keeps only the deterministic, machine-independent gates above (quality, ranking, allocation, build
+      # correctness).
+
+      - name: Upload test & benchmark reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-benchmark-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ART parity for the Kotlin front end, on the API the app actually floors at.
+  #
+  # This is the only job that can catch its class of bug, and it has already caught one that every other
+  # gate passed: `MutableList.removeLast()` resolving to the JDK 21 member, which dexes clean and throws
+  # `NoSuchMethodError` below API 35 — invisible to the JVM suites, to the source scan, and to a current
+  # emulator, because a current emulator HAS the method. API 26 is the app's minSdk and the whole point:
+  # run this on a modern image and it proves almost nothing.
+  #
+  # Not on every push. It boots an emulator and builds an APK that dexes the bundled Kotlin compiler, so it
+  # is ~20 minutes against the framework job's few. Nightly plus on demand is the trade; the digest itself
+  # is recorded by `:lang-kotlin:jvmTest` above, which DOES run on every push, so a change to the analysis
+  # still shows up immediately as a golden diff — this job only answers whether the device agrees.
+  android-parity:
+    name: Kotlin analysis parity on ART (API 26)
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    env:
+      CI_CORE_ONLY: "false"   # the instrumented suite lives in the shells, which need the full module set
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
+
+      - name: Disable Kotlin incremental compilation (CI)
+        run: |
+          mkdir -p ~/.gradle
+          echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
+
+      # `default` rather than a Google-APIs image: nothing here touches Play services, and the plain image
+      # is the smaller download. KVM is enabled by the step above it, or the emulator falls back to an
+      # unusably slow software CPU.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Kotlin analysis parity on ART
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          target: default
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot-save -noaudio -no-boot-anim
+          disable-animations: true
+          script: >-
+            ./gradlew :ide-android:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.class=dev.ide.android.parity.KotlinAnalysisArtParityTest
+            --console=plain --stacktrace
+
+      - name: Upload instrumented test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-parity-reports
+          path: app/ide-android/build/reports/androidTests/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The port. Every module below builds for iOS as well as the JVM, and what breaks it is almost never an
+  # iOS-specific edit — it is an ordinary change to `commonMain` that happens to name something the JVM has
+  # and Kotlin/Native does not (`java.*`, but also `synchronized`, `ThreadLocal`, `@Volatile` from
+  # `kotlin.jvm`, `toSortedSet`, `Dispatchers.IO`). That compiles and tests green everywhere else, so
+  # without this job the port rots silently and the next person to open Xcode pays for weeks of it.
+  #
+  # The tests RUN, on a simulator the Kotlin plugin picks itself (it shells out to `xcrun simctl list
+  # devices available`), so no device is pinned here — a runner image bump changes the device list and a
+  # pinned name would fail on it.
+  #
+  # The runner must carry the iOS 26 SDK (Xcode 26 or newer). Compose Multiplatform 1.11's `ui-uikit`
+  # references `UIViewLayoutRegion`, a UIKit class that first ships in that SDK, so every link that pulls
+  # Compose in fails with an undefined `_OBJC_CLASS_$_UIViewLayoutRegion` on macos-15, whose default
+  # Xcode 16.4 has only the iOS 18.5 SDK. The Compose-free framework suites link there either way.
+  ios:
+    name: iOS simulator suites
+    runs-on: macos-26
+    if: ${{ github.event_name != 'schedule' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show the Xcode and SDKs in use
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i simulator
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Disable Kotlin incremental compilation (CI)
+        run: |
+          mkdir -p ~/.gradle
+          echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
+
+      # 1) The framework on the simulator: the model and its store, the index and its segment format, the
+      #    Kotlin editor (parse -> symbols -> resolve -> completion), the class-file decoder and the Maven
+      #    resolver. CI_CORE_ONLY keeps the Compose shells out, so this step needs no Android SDK.
+      - name: Framework suites (iosSimulatorArm64)
+        run: >-
+          ./gradlew :model-api:iosSimulatorArm64Test :project-model-impl:iosSimulatorArm64Test
+          :index-impl:iosSimulatorArm64Test :lang-kotlin:iosSimulatorArm64Test
+          :kotlin-classfile:iosSimulatorArm64Test :kotlin-syntax:iosSimulatorArm64Test
+          :deps-impl:iosSimulatorArm64Test
+          :store-impl:iosSimulatorArm64Test :project-templates:iosSimulatorArm64Test
+          --console=plain --stacktrace
+
+      # 2) The host itself: `IosBackend` (files, projects, dependencies, the editor passes) and the
+      #    editor's IME command layer. These live in the shells, so the full module set is needed and with
+      #    it the Android SDK — the Compose/Android plugins want one even to CONFIGURE. Same provisioning
+      #    as the APK workflow.
+      - name: Set up Android SDK (the shells need one to configure)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
+
+      # :model-bridge rides along here rather than in the framework job above for the same reason
+      # :ide-ios does: it api-exposes :ide-ui-api's DTOs, so it is part of the shell set that CI_CORE_ONLY
+      # drops. Its suite is plain JVM (the logic is platform-neutral, and the iOS host's own tests drive the
+      # same classes on the simulator), and this is the one job that has the module at all.
+      - name: iOS host suites (ide-ios, ide-ui-core) + the shared model bridge
+        env:
+          CI_CORE_ONLY: "false"
+        run: >-
+          ./gradlew :ide-ios:iosSimulatorArm64Test :ide-ui-core:iosSimulatorArm64Test
+          :model-bridge:jvmTest
+          --console=plain --stacktrace
+
+      # Linking the `CodeAssistUi` framework the Xcode app embeds. This step was left out at first, on the
+      # reasoning that the compiles above already prove every module builds for the target. They do not:
+      # Kotlin/Native lowers the WHOLE program at link time, so a tree that every target compiles cleanly can
+      # still fail here. It did -- `CastsOptimization` blew its stack on this graph and the iOS app could not
+      # be built at all, while every compile task stayed green. A ~6 minute link is worth catching that.
+      - name: Link the CodeAssistUi framework (whole-program lowering)
+        env:
+          CI_CORE_ONLY: "false"
+        run: ./gradlew :ide-ios:linkDebugFrameworkIosSimulatorArm64 --console=plain --stacktrace
+
+      - name: Upload iOS test reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test-reports
+          path: |
+            **/build/reports/tests/**
+            **/build/test-results/**
+          if-no-files-found: ignore
+          retention-days: 14

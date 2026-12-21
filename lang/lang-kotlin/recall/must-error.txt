@@ -1,0 +1,461 @@
+// One-line compile errors, each headed by the diagnostic code(s) the editor must report for it (any one of
+// them is enough). Split on the `////` lines. KotlinErrorRecallTest fails when a snippet goes unreported.
+// Collected by writing down what the compiler rejects and counting what the editor let through: 46 of the
+// first 100 at the time. A plain-text fixture, so no build, sweep or formatter picks it up as source.
+//// kt.typeMismatch
+fun g(): Int = "a"
+//// kt.typeMismatch
+fun g() { val x: String = 1 }
+//// kt.valReassign
+fun g() { val x = 1; x = 2 }
+//// kt.missingReturn
+fun g(): Int { }
+//// kt.argumentCount
+fun f(a: Int) = a
+fun g() = f()
+//// kt.argumentCount
+fun f(a: Int) = a
+fun g() = f(1, 2)
+//// kt.typeMismatch
+fun f(a: Int) = a
+fun g() = f("s")
+//// kt.typeMismatch
+fun f(a: String) = a
+fun g() = f(null)
+//// kt.unsafeNullable
+fun g(s: String?) = s.length
+//// kt.abstractInstantiation
+abstract class A
+fun g() = A()
+//// kt.abstractNotImplemented
+interface I { fun f() }
+class C : I
+//// kt.overrideRequired
+open class A { open fun f() {} }
+class B : A() { fun f() {} }
+//// kt.finalSupertype
+class A { fun f() {} }
+class B : A()
+//// kt.whenExhaustive
+enum class E { A, B }
+fun g(e: E): Int = when (e) { E.A -> 1 }
+//// kt.uninitializedVariable
+fun g() { val x: Int; println(x) }
+//// kt.argumentCount,kt.namedArgument
+fun f(a: Int) = a
+fun g() = f(b = 1)
+//// kt.invisibleReference
+class A { private fun p() {} }
+fun g() = A().p()
+//// kt.unresolved
+fun g() = undefinedThing()
+//// kt.unresolved
+fun g(l: List<Int>) = l.nope()
+//// kt.breakOrContinueOutsideLoop
+fun g() { break }
+//// kt.conflictingDeclaration
+fun g() { val a = 1; val a = 2 }
+//// kt.conflictingDeclaration
+fun g(a: Int, a: String) {}
+//// kt.conflictingDeclaration
+class A
+class A
+//// kt.typeMismatch
+fun g() { if (1) println() }
+//// kt.notIterable
+fun g() { for (x in 5) println(x) }
+//// kt.unresolved
+fun g() = "a" - 1
+//// kt.unresolved
+fun g() = !5
+//// kt.suspendContext
+suspend fun s() {}
+fun g() { s() }
+//// kt.typeMismatch
+fun g() { val l: List<Int> = listOf("a") }
+//// kt.typeMismatch
+fun g(): String { return 1 }
+//// kt.typeMismatch
+fun g(): Int = listOf(1).map { it.toString() }.first()
+//// kt.unresolved
+fun g(l: List<Int>) { l.add(1) }
+//// kt.constructorArgs
+class A(val x: Int)
+fun g() = A()
+//// kt.typeMismatch
+class A(val x: Int)
+fun g() = A("s")
+//// kt.typeMismatch
+fun g() { val s: String = null }
+//// kt.typeMismatch
+fun g(m: Map<String, Int>): Int = m["a"]
+//// kt.unsafeNullable
+fun g(m: Map<String, Int>) = m["a"].plus(1)
+//// kt.constructorArgs
+open class A(x: Int)
+class B : A()
+//// kt.supertypeNotInitialized
+open class A(x: Int)
+class B : A
+//// kt.noConstructor
+interface I
+class B : I()
+//// kt.typeMismatch
+fun g() { val f: (Int) -> String = { it } }
+//// kt.lambdaParameters
+fun g() { val f: (Int) -> Int = { a, b -> a } }
+//// kt.unresolved
+fun g(x: Any) { x.length }
+//// kt.typeMismatch
+fun <T : Number> f(x: T) = x
+fun g() = f("s")
+//// kt.notCallable
+fun g() { val x = 1; x() }
+//// kt.unresolved
+fun g() { String.nope }
+//// kt.typeMismatch
+fun g() { return 1 }
+//// kt.returnValueExpected
+fun g(): Int { return }
+//// kt.mustBeInitialized
+class A { val x: Int }
+//// kt.typeMismatch
+fun g() { var s: String = "a"; s = null }
+//// kt.noSetOperator
+fun g() { val l = listOf(1); l[0] = 2 }
+//// kt.unsafeNullable
+fun g(a: Int?) { val b: Int = a + 1 }
+//// kt.noThis
+fun g() { this.toString() }
+//// kt.unresolved
+class A { companion object { fun c() {} } }
+fun g() { A().c() }
+//// kt.instanceAccessViaType
+class A { fun m() {} }
+fun g() { A.m() }
+//// kt.ifAsExpression
+fun g(): Int { val x = if (true) 1; return x }
+//// kt.whenExhaustive
+fun g() { val x = when (1) { 1 -> "a" } }
+//// kt.notCallable
+object O
+fun g() = O()
+//// kt.typeMismatch
+fun g() { throw "x" }
+//// kt.valReassign
+fun g(a: Int) { a = 2 }
+//// kt.destructuring
+fun g() { val p = Pair(1, 2); val (a, b, c) = p }
+//// kt.valReassign
+fun g() { val l = listOf(1); l.size = 3 }
+//// kt.lateinit
+fun g() { lateinit val x: String }
+//// kt.variableExpected
+fun g() { 1 = 2 }
+//// kt.abstractNotImplemented
+interface I { fun f() }
+fun g() = object : I {}
+//// kt.typeArgumentCount
+class A<T>
+fun g() { val a: A = A<Int>() }
+//// kt.typeArgumentCount
+fun g() { val a: List<Int, Int> = listOf() }
+//// kt.lambdaParameters
+fun g() { listOf(1).forEach { a, b -> } }
+//// kt.typeMismatch
+fun g(x: Int): String = when (x) { 1 -> "a"; else -> 2 }
+//// kt.conflictingDeclaration
+class A { fun f(): Int = 1; fun f(): Int = 2 }
+//// kt.typeMismatch
+fun g() { val x: Int = 1L }
+//// kt.typeMismatch
+fun g() { val x: Long = 1; val y: Int = x }
+//// kt.typeMismatch
+fun g() { val d: Double = 1 }
+//// kt.valReassign
+fun g(s: String) { s.length = 3 }
+//// kt.typeMismatch
+fun g() { val c: Char = "a" }
+//// kt.typeMismatch
+fun g(l: List<String>) { for (i: Int in l) {} }
+//// kt.typeMismatch
+fun g(): Unit = 1
+//// kt.unresolved
+class A { fun f() { super.nope() } }
+//// kt.unresolvedLabel
+fun g() { while (true) { continue@nolabel } }
+//// kt.typeMismatch
+fun f(vararg a: Int) {}
+fun g() { f(intArrayOf(1)) }
+//// kt.typeMismatch
+fun g(b: Boolean): Int = if (b) 1 else "a"
+//// kt.unresolved
+fun g() { val x = 5; x.foo = 1 }
+//// kt.exposedVisibility
+private class P
+fun g(): P = P()
+//// kt.typeMismatch
+fun g() { try { } catch (e: String) { } }
+//// kt.unresolved
+fun g(): Int { val x: Int? = null; return x!!.nope }
+//// kt.dataClass
+data class D()
+//// kt.unresolved
+fun g() { val a = arrayOf(1); a.length }
+//// kt.incomparableEquality
+fun g(x: Int) { when (x) { "a" -> {} } }
+//// kt.incomparableEquality
+fun g(s: String) { if (s == 1) {} }
+//// kt.typeMismatch
+fun g(l: List<Int>): List<String> = l.map { it + 1 }
+//// kt.typeMismatch
+fun g(s: String?): Int { return s?.length }
+//// kt.unsafeNullable
+class A { fun f() {} }
+fun g(a: A?) { a.f() }
+//// kt.typeMismatch
+fun g(f: (Int) -> Unit) { f("s") }
+//// kt.argumentCount
+fun g(f: (Int) -> Unit) { f() }
+//// kt.overrideReturnType
+interface I { fun f(): Int }
+class C : I { override fun f(): String = "" }
+//// kt.overridingFinal
+open class A { fun f() {} }
+class B : A() { override fun f() {} }
+//// kt.typeMismatch
+fun g() { val x = listOf(1, 2); val y: String = x.first() }
+//// kt.typeMismatch
+fun g() { val m = mapOf("a" to 1); val v: String = m.getValue("a") }
+//// kt.unresolved
+class A { fun f() { g2() } }
+fun String.g2() {}
+//// kt.wrongModifierTarget
+abstract fun g() {}
+//// kt.wrongModifierTarget
+inner object O
+//// kt.wrongModifierTarget
+fun g() { private val x = 1; println(x) }
+//// kt.wrongModifierTarget
+enum interface E
+//// kt.wrongModifierTarget
+class C(override x: Int)
+//// kt.wrongModifierContainer
+object O { protected fun f() {} }
+//// kt.wrongModifierContainer
+interface I { final fun f() {} }
+//// kt.wrongModifierContainer
+inner class Top
+//// kt.wrongModifierContainer
+fun g() { class L { companion object } }
+//// kt.inapplicableOperator
+class A { operator fun plus(): A = this }
+//// kt.inapplicableOperator
+class A { operator fun and(o: A) = this }
+//// kt.inapplicableOperator
+operator fun get(i: Int) = i
+//// kt.inapplicableInfix
+infix fun f(a: Int) = a
+//// kt.returnNotAllowed
+fun f(): Any = { return }
+//// kt.returnNotAllowed
+fun call(g: () -> Unit) = g()
+fun f() { call { return } }
+//// kt.returnNotAllowed
+class A { init { return } }
+//// kt.cannotWeakenAccess
+interface I { fun f() }
+class C : I { protected override fun f() {} }
+//// kt.notConstant
+annotation class Ann(val s: String)
+val notConst = "x"
+@Ann(notConst) fun f() {}
+//// kt.notConstant
+val v = 1
+const val c = v
+//// kt.wrongAnnotationTarget
+@Target(AnnotationTarget.FUNCTION) annotation class OnFun
+@OnFun class C
+//// kt.wrongAnnotationTarget
+annotation class Plain
+fun f(x: @Plain Int) = x
+//// kt.wrongAnnotationTargetWithUseSiteTarget
+annotation class Plain
+@field:Plain class C
+//// kt.declarationShape
+fun f(vararg a: Int, vararg b: Int) {}
+//// kt.declarationShape
+object O<T>
+//// kt.declarationShape
+fun f() { object Local }
+//// kt.declarationShape
+class Out { inner class In { class Nested } }
+//// kt.declarationShape
+val h = fun named() {}
+//// kt.declarationShape
+fun <out T> f() {}
+//// kt.declarationShape
+annotation class A(val x: Int?)
+//// kt.declarationShape
+abstract class A { open var x: Int = 0
+    private set }
+//// kt.lateinit
+class A { lateinit var i: Int }
+//// kt.modifiers
+open sealed class S
+//// kt.constMisuse
+class C { const val X = 1 }
+//// kt.constMisuse
+const val Y = 1 === 2
+//// kt.wrongAnnotationTarget
+annotation class Plain
+fun f(x: Int) = @Plain x
+//// kt.uninitializedEnumCompanion
+enum class E(val x: Int) { A(foo()); companion object { fun foo() = 1 } }
+//// kt.uninitializedEnumCompanion
+enum class E(val x: Int) { A(1); val y = x + Companion.K; companion object { val K = 2 } }
+//// kt.instanceAccessBeforeSuperCall
+class A(val x: Int) { constructor() : this(y); val y = 1 }
+//// kt.instanceAccessBeforeSuperCall
+open class B(val v: Int)
+class C : B(z) { val z = 1 }
+//// kt.usageIsNotInlinable
+inline fun g(block: () -> Unit) { val x = block }
+//// kt.usageIsNotInlinable
+fun store(f: () -> Unit) {}
+inline fun g(block: () -> Unit) { store(block) }
+//// kt.nonPublicCallFromPublicInline
+private fun hidden() = 1
+inline fun g() = hidden()
+//// kt.whenExhaustive
+fun g(n: Int) = when { n > 0 -> 1 }
+//// kt.whenExhaustive
+enum class E { A, B }
+fun g(e: E) { when (e) { E.A -> println() } }
+//// kt.parameterTypeRequired
+fun g(a) {}
+//// kt.supertypeList
+open class C
+interface I : C
+//// kt.supertypeList
+open class C
+open class D
+class E : C(), D()
+//// kt.publishedApi
+@PublishedApi fun g() = 1
+//// kt.inlineDeclaration
+open class A { open inline fun g() {} }
+//// kt.inlineDeclaration
+inline fun g() { fun local() {} }
+//// kt.typeParameterShape
+val <T> x: Int get() = 0
+//// kt.typeParameterShape
+interface I
+fun <T> g() where T : I, T : I {}
+//// kt.typeParameterShape
+typealias L = List<L>
+//// kt.propertyShape
+interface I { val a: Int = 1 }
+//// kt.propertyShape
+val Int.c: Int = 1
+//// kt.constructorShape
+class B {
+    constructor(a: Int) : this("x")
+    constructor(a: String) : this(1)
+}
+//// kt.constructorShape
+class A(val x: Int) { constructor(b: Boolean) {} }
+//// kt.constructorShape
+object O { constructor() }
+//// kt.annotationClassShape
+annotation class A(x: Int)
+//// kt.annotationClassShape
+annotation class A(val x: Any)
+//// kt.functionShape
+val f = fun(p: Int = 3) {}
+//// kt.functionShape
+interface I { override fun toString(): String = "I" }
+//// kt.exposedVisibility
+class A {
+    private class P
+    fun f(p: P) {}
+}
+//// kt.exposedVisibility
+internal class I
+fun f(): I? = null
+//// kt.manyInterfacesMemberNotImplemented
+interface A { fun f() = 1 }
+interface B { fun f() = 2 }
+class C : A, B
+//// kt.functionShape
+fun g() = throw IllegalStateException()
+//// kt.functionShape
+interface I1
+interface I2
+val o = object : I1, I2 {}
+//// kt.typeParameterShape
+fun <reified T> g() {}
+//// kt.declarationForm
+interface I { init {} }
+//// kt.constructorShape
+open class Base(x: Int)
+class A : Base { constructor() }
+//// kt.illegalLiteral
+val a = 1l
+//// kt.illegalLiteral
+val c = 'ab'
+//// kt.illegalLiteral
+val s = "a\qb"
+//// kt.illegalSelector
+fun g() { 1."s" }
+//// kt.superMisuse
+open class B
+class C : B() { fun g() { super } }
+//// kt.superMisuse
+abstract class A { abstract fun f() }
+class C : A() { override fun f() { super.f() } }
+//// kt.superMisuse
+interface I { fun a() {} }
+interface J { fun a() {} }
+class C : I, J { override fun a() { super.a() } }
+//// kt.underscoreUsage
+fun `__`() {}
+fun g() { __() }
+//// kt.expressionExpected
+fun g() = while (true) {}
+//// kt.argumentMapping
+fun foo(a: Int, b: Int) {}
+fun g() { foo(b = 1, 2) }
+//// kt.argumentMapping
+fun foo(a: Int) {}
+fun g() { foo(a = 1, a = 2) }
+//// kt.argumentMapping
+fun v(vararg xs: Int) {}
+fun g() { v {} }
+//// kt.incomparableEquality
+enum class E1 { A }
+enum class E2 { B }
+fun g(a: E1, b: E2) = a == b
+//// kt.castErased
+class Box<T>
+fun g(a: Any) = a is Box<String>
+//// kt.castErased
+class G<T>
+fun g(a: Any) = a is G
+//// kt.deprecation
+@Deprecated("gone", level = DeprecationLevel.ERROR) fun old() {}
+fun g() { old() }
+//// kt.operatorModifierRequired
+class V { fun plus(o: V) = o }
+fun g(a: V) = a + a
+//// kt.classLiteral
+class A<T>
+val k = A<String>::class
+//// kt.classLiteral
+fun <T> g() = T::class
+//// kt.nonLocalReturnNotAllowed
+inline fun g(p: () -> Unit) { val o = object { fun a() { p() } } }
+//// kt.typeMismatch
+fun g(b: Boolean, n: Int) = b && n
+//// kt.unresolvedLabel
+class A { fun f() = this@f }

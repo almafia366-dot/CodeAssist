@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paths the FileProvider may expose as content:// URIs. Projects now live under the app's external
+     files dir (Android/data/<pkg>/files/codeassist); `external-files-path` maps getExternalFilesDir(null).
+     The internal `files-path` is kept so a backup zip written before the storage move can still be shared. -->
+<paths>
+    <external-files-path name="codeassist-ext" path="codeassist/" />
+    <files-path name="codeassist" path="codeassist/" />
+    <!-- Where the camera writes a photo taken for the AI chat (see AndroidFileOps.newCameraTarget). -->
+    <cache-path name="camera" path="camera/" />
+    <!-- A built APK handed to the app the user picked to install Runs with (see ExternalApkInstaller). -->
+    <cache-path name="handoff" path="handoff/" />
+</paths>

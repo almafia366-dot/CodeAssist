@@ -1,0 +1,130 @@
+package dev.ide.lang.jdt
+
+import dev.ide.analysis.AnalysisTarget
+import dev.ide.analysis.DiagnosticSink
+import dev.ide.analysis.DiagnosticTag
+import dev.ide.analysis.NodeIndex
+import dev.ide.analysis.QuickFix
+import dev.ide.analysis.RelatedRange
+import dev.ide.index.IndexService
+import dev.ide.lang.SourceAnalyzer
+import dev.ide.lang.dom.ParsedFile
+import dev.ide.lang.dom.Severity
+import dev.ide.lang.dom.TextRange
+import dev.ide.lang.jdt.analysis.UnusedImportAnalyzer
+import dev.ide.lang.jdt.dom.JdtSyntaxParser
+import dev.ide.model.Module
+import dev.ide.vfs.VirtualFile
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The built-in Java [dev.ide.analysis.FileAnalyzer], driven the way the engine drives it (over the pass's
+ * shared [NodeIndex]). It is a syntactic heuristic with a boundary rule that is easy to get subtly wrong (an
+ * import of `List` must not read as used because the body mentions `ListView`), so the boundaries are what
+ * these cover.
+ */
+class JavaAnalyzersTest {
+
+    // ---- java.unusedImport ----
+
+    @Test
+    fun flagsAnUnusedSingleTypeImport() {
+        val src = """
+            package app;
+            import java.util.List;
+            import java.util.Map;
+            class T { Map<String, String> m; }
+        """.trimIndent()
+        val found = unusedImports(src)
+        assertEquals(listOf("Unused import 'List'"), found.map { it.message })
+        assertTrue(DiagnosticTag.UNUSED in found.single().tags, "the fix's muted rendering keys on the UNUSED tag")
+        assertEquals("import java.util.List;", src.substring(found.single().range.start, found.single().range.end))
+    }
+
+    @Test
+    fun leavesWildcardAndStaticImportsAlone() {
+        val src = """
+            package app;
+            import java.util.*;
+            import static java.util.Arrays.asList;
+            class T {}
+        """.trimIndent()
+        assertEquals(emptyList(), unusedImports(src).map { it.message })
+    }
+
+    @Test
+    fun aNameUsedOnlyInAnotherImportLineIsStillUnused() {
+        // `List` appears in the file only inside import declarations, so it is not used by the code.
+        val src = """
+            package app;
+            import java.util.List;
+            import java.util.ListIterator;
+            class T { ListIterator<String> it; }
+        """.trimIndent()
+        assertEquals(listOf("Unused import 'List'"), unusedImports(src).map { it.message })
+    }
+
+    @Test
+    fun aNameIsUsedOnlyAsAWholeIdentifier() {
+        // `ListView` must not count as a use of `List`: the boundary this analyzer's whole answer rests on.
+        val src = """
+            package app;
+            import java.util.List;
+            class T { ListView v; }
+            class ListView {}
+        """.trimIndent()
+        assertEquals(listOf("Unused import 'List'"), unusedImports(src).map { it.message })
+    }
+
+    @Test
+    fun aMentionInACommentOrStringCountsAsUse() {
+        // The documented heuristic: no resolution, so any identifier token outside the imports counts.
+        val src = """
+            package app;
+            import java.util.List;
+            class T { /* returns a List one day */ void m() {} }
+        """.trimIndent()
+        assertEquals(emptyList(), unusedImports(src).map { it.message })
+    }
+
+    // ---- harness ----
+
+    private fun unusedImports(src: String) = run(src) { target, sink, nodes ->
+        UnusedImportAnalyzer().analyze(target, sink, nodes)
+    }
+
+    private fun run(
+        src: String, analyze: (AnalysisTarget, DiagnosticSink, NodeIndex) -> Unit,
+    ): List<Finding> {
+        val file = StubFile("/app/T.java", src)
+        val parsed = JdtSyntaxParser.parse(file, src)
+        val sink = RecordingSink()
+        analyze(Target(file, parsed), sink, NodeIndex.over(parsed))
+        return sink.found
+    }
+
+    private class Finding(val range: TextRange, val message: String, val code: String?, val tags: Set<DiagnosticTag>) {
+        override fun toString() = "$code@${range.start}..${range.end}: $message"
+    }
+
+    private class RecordingSink : DiagnosticSink {
+        val found = ArrayList<Finding>()
+        override fun report(
+            range: TextRange, severity: Severity, message: String, code: String?,
+            fixes: List<QuickFix>, tags: Set<DiagnosticTag>, related: List<RelatedRange>,
+        ) { found += Finding(range, message, code, tags) }
+    }
+
+    private class Target(
+        override val file: VirtualFile,
+        override val parsed: ParsedFile,
+    ) : AnalysisTarget {
+        override val resolver: SourceAnalyzer get() = error("these analyzers do not resolve")
+        override val documentVersion = 1L
+        override val index: IndexService get() = error("these analyzers do not query the index")
+        override val module: Module get() = error("these analyzers do not read the module")
+        override fun checkCanceled() {}
+    }
+}
