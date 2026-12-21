@@ -855,6 +855,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     override fun selectProvider(id: String) {
         ctx.manager?.setPreference("settings.$AI_PAGE.provider", id)
         resetLoop()
+        if (id == OPENCODE) refreshModels()
     }
 
     override fun setProviderKey(providerId: String, key: String) {
@@ -1017,7 +1018,11 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     override fun refreshModels() {
         val cfg = resolveConfig()
         if (cfg.selectedId == OPENCODE) {
-            _models.value = emptyList()
+            scope.launch {
+                _models.value = runCatching { openCode.models() }
+                    .getOrDefault(emptyList())
+                    .map { UiAgentModel(it.id, it.name) }
+            }
             return
         }
         val provider = registry.provider(cfg.clientProviderId) ?: return
@@ -1240,7 +1245,14 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     openCode.createSession(text.take(80))
                 }
                 _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
-                val reply = openCode.prompt(session, prompt)
+                val selectedModel = pref("model.$OPENCODE")
+                val modelParts = selectedModel?.split('/', limit = 2)
+                val reply = openCode.prompt(
+                    session,
+                    prompt,
+                    providerId = modelParts?.getOrNull(0),
+                    modelId = modelParts?.getOrNull(1),
+                )
                 _chatState.update { state ->
                     state.copy(
                         messages = state.messages.map { message ->
