@@ -1243,7 +1243,10 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         job = scope.launch {
             try {
                 val notes = pendingNotes.toList().also { pendingNotes.clear() }
-                val (prompt, _) = buildPrompt(text, attachments, notes)
+                val (prompt, images) = buildPrompt(text, attachments, notes)
+                if (images.isNotEmpty()) {
+                    throw IllegalStateException("Image attachments are not enabled for OpenCode yet.")
+                }
                 val storedId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }
                 val session = if (storedId != null) {
                     OpenCodeClient.Session(storedId.removePrefix("opencode:"))
