@@ -1109,7 +1109,13 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun stop() {
+        val openCodeSession = _chatState.value.sessionId
+            ?.takeIf { it.startsWith("opencode:") }
+            ?.removePrefix("opencode:")
         job?.cancel()
+        if (!openCodeSession.isNullOrBlank()) {
+            scope.launch { runCatching { openCode.abort(OpenCodeClient.Session(openCodeSession)) } }
+        }
         pendingPermission?.complete(false)
         finishStreaming()
     }
