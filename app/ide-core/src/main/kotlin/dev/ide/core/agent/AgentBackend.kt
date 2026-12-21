@@ -1205,7 +1205,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         _chatState.update {
             it.copy(
                 messages = it.messages +
-                    (if (appendUser) listOf(UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments)) else emptyList()) +
+                    UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
                 pendingAttachments = emptyList(),
@@ -1227,7 +1227,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         _chatState.update {
             it.copy(
                 messages = it.messages +
-                    UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments) +
+                    (if (appendUser) listOf(UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments)) else emptyList()) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
                 pendingAttachments = emptyList(),
