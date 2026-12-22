@@ -126,7 +126,7 @@ class GradleWorkerServer(
         val path = environment["PATH"]
         val inherited = listOf(
             "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"
-        ).associateWithNotNull { environment[it] }
+        ).mapNotNull { name -> environment[name]?.let { name to it } }.toMap()
         environment.clear()
         if (path != null) environment["PATH"] = path
         environment.putAll(inherited)
@@ -242,9 +242,6 @@ class GradleWorkerServer(
         }
         return output.toByteArray()
     }
-
-    private fun <K, V : Any> Map<K, V?>.associateWithNotNull(): Map<K, V> =
-        entries.mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
 
     private fun parseQuery(raw: String): Map<String, String> =
         raw.split('&').filter(String::isNotBlank).associate { part ->
