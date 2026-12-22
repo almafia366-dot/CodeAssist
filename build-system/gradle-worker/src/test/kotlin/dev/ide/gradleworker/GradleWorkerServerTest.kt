@@ -35,9 +35,9 @@ if [ "$1" = "--version" ]; then
   echo "Gradle 9.2.1"
   exit 0
 fi
-mkdir -p build/outputs/apk/debug
+mkdir -p app/build/outputs/apk/debug
 echo "BUILD SUCCESSFUL"
-echo "apk-content" > build/outputs/apk/debug/app.apk
+echo "apk-content" > app/build/outputs/apk/debug/app.apk
 exit 0
 """)
         fakeGradle.toFile().setExecutable(true)
@@ -63,7 +63,7 @@ exit 0
             }
             assertTrue("build.log" in names)
             assertTrue("result.properties" in names)
-            assertTrue("outputs/apk/debug/app.apk" in names)
+            assertTrue("outputs/app/apk/debug/app.apk" in names)
         } finally {
             server.close()
             Files.walk(directory).use { stream ->
