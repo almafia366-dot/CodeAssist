@@ -26,7 +26,7 @@ jobs:
         with:
           gradle-version: "9.2.1"
       - name: Test worker protocol and security checks
-        run: gradle :gradle-worker:test --no-daemon
+        run: gradle :gradle-worker:test :gradle-worker:installDist --no-daemon
 
       - name: Execute a real Gradle build through the worker HTTP boundary
         shell: bash
