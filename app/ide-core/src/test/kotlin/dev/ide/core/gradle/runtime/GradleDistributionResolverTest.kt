@@ -6,7 +6,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class GradleDistributionResolverTest {
@@ -92,7 +91,7 @@ class GradleDistributionResolverTest {
         val installation = tempDir.resolve("gradle-8.8")
         val launcher = installation.resolve("bin/gradle")
         Files.createDirectories(launcher.parent)
-        Files.writeString(launcher, "#!/bin/sh\n")
+        Files.writeString(launcher, "#!/bin/sh\\n")
 
         val result = GradleDistributionResolver.fromLocalInstallation(installation)
 
