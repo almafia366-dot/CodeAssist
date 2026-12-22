@@ -30,7 +30,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
-      - name: Test worker protocol and security checks
+      - name: Test worker protocol and security checks (Gradle 9.5.1)
         run: gradle :gradle-worker:test :gradle-worker:installDist --no-daemon
 
       - name: Execute a real Gradle build through the worker HTTP boundary
