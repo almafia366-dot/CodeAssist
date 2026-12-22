@@ -55,6 +55,10 @@ jobs:
       - name: Unit tests
         run: ./gradlew test --console=plain --stacktrace
 
+      # The remote worker is a standalone JVM host; keep its protocol/auth/archive tests explicit in CI.
+      - name: Remote Gradle worker tests
+        run: ./gradlew :gradle-worker:test --console=plain --stacktrace
+
       # `test` is a Kotlin/JVM task name; a multiplatform module has `jvmTest` instead, so the aggregate
       # above walks straight past every one of them. Named explicitly, or their suites do not run at all.
       # (These are the JVM targets of those modules; their iOS targets are the `ios` job below.)
