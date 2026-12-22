@@ -147,6 +147,14 @@ class IosPreviewDependenciesTest {
             androidVariant(dep("androidx.compose.runtime", "runtime", "1.10.5")) + "," + jvmVariant(at = at(rt, "runtime-desktop", "1.10.5")))
         publishModule(central, rt, "runtime-desktop", "1.10.5",
             jvmVariant(files = """{ "name": "r.jar", "url": "runtime-desktop-1.10.5.jar" }"""), jar = true)
+        // IosPreviewDependencies always adds the IDE's own Compose runtime (1.11.1) as a
+        // direct root. Publish that fixture too: otherwise NEWEST selects the missing 1.11.1
+        // root over the transitive 1.10.5 replacement and the test fails for an incomplete
+        // fixture rather than for AndroidX-to-Compose substitution.
+        publishModule(central, rt, "runtime", "1.11.1",
+            androidVariant(dep("androidx.compose.runtime", "runtime", "1.10.5")) + "," + jvmVariant(at = at(rt, "runtime-desktop", "1.11.1")))
+        publishModule(central, rt, "runtime-desktop", "1.11.1",
+            jvmVariant(files = """{ "name": "r.jar", "url": "runtime-desktop-1.11.1.jar" }"""), jar = true)
         maven.publishStdlib()
 
         val jars = IosPreviewDependencies(root, maven).classpath(listOf(Coordinate("androidx.compose.material3", "material3", "1.4.0")))
