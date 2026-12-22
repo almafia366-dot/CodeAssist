@@ -46,6 +46,11 @@ jobs:
           mkdir -p ~/.gradle
           echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
 
+      # Compile instrumentation sources on every PR as well as the app. The Gradle JVM-host probe lives in
+      # androidTest and must not silently rot just because the emulator suite is nightly-only.
+      - name: Compile Android instrumentation tests
+        run: ./gradlew :ide-android:compileDebugAndroidTestKotlin --console=plain --stacktrace
+
       - name: Build debug APK
         run: ./gradlew :ide-android:assembleDebug --console=plain --stacktrace
 
