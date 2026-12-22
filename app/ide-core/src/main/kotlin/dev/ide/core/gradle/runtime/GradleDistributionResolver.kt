@@ -67,7 +67,7 @@ object GradleDistributionResolver {
 
         val properties = Properties()
         try {
-            Files.newInputStream(propertiesFile).use(properties::load)
+            Files.newInputStream(propertiesFile).use { properties.load(it) }
         } catch (error: Exception) {
             throw GradleDistributionException("Could not read Gradle Wrapper configuration.", error)
         }
