@@ -128,6 +128,19 @@ object GradleDistributionResolver {
             )
         }
 
+        // A launcher-shaped file alone is not a Gradle installation. Require the distribution's
+        // launcher JAR as well, so incomplete directories fail during discovery rather than at execution.
+        val libraryDirectory = installation.resolve("lib")
+        val hasGradleLauncher = Files.isDirectory(libraryDirectory) &&
+            Files.newDirectoryStream(libraryDirectory, "gradle-launcher-*.jar").use { entries ->
+                entries.iterator().hasNext()
+            }
+        if (!hasGradleLauncher) {
+            throw GradleDistributionException(
+                "Gradle installation is incomplete: lib/gradle-launcher-*.jar was not found in $installation"
+            )
+        }
+
         return GradleDistribution(
             source = GradleDistributionSource.LOCAL_INSTALLATION,
             version = null,
