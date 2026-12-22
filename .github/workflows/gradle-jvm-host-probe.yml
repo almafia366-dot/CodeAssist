@@ -54,9 +54,7 @@ jobs:
           disable-animations: true
           script: |
             set +e
-            ./gradlew :ide-android:connectedDebugAndroidTest \
-              -Pandroid.testInstrumentationRunnerArguments.class=dev.ide.android.parity.KotlinAnalysisArtParityTest \
-              --console=plain --stacktrace
+            ./gradlew :ide-android:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.ide.android.parity.KotlinAnalysisArtParityTest --console=plain --stacktrace
             result=$?
             mkdir -p app/ide-android/build/reports/gradle-jvm-host-probe
             adb logcat -d -s GradleJvmHostProbe:I > app/ide-android/build/reports/gradle-jvm-host-probe/logcat.txt
