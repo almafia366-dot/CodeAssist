@@ -149,20 +149,7 @@ jobs:
 
           mkdir "$root/result"
           unzip -q "$root/result.zip" -d "$root/result"
-          if ! grep -qi '^X-Gradle-Exit-Code: 0' "$root/response.headers" || ! grep -q '^exitCode=0
-            echo "Android Gradle build failed. Response headers:"
-            cat "$root/response.headers"
-            echo "Gradle build log:"
-            cat "$root/result/build.log"
-            echo "Worker server log:"
-            cat "$root/worker.log"
-            exit 1
-          fi
-          apk="$root/result/outputs/app/apk/debug/app-debug.apk"
-          test -s "$apk"
-          unzip -t "$apk"
-          echo "Remote Gradle worker assembled a real Android APK with AGP 9.5.1."
- "$root/result/result.properties"; then
+          if ! grep -qi '^X-Gradle-Exit-Code: 0' "$root/response.headers" || ! grep -q '^exitCode=0$' "$root/result/result.properties"; then
             echo "Android Gradle build failed. Response headers:"
             cat "$root/response.headers"
             echo "Gradle build log:"
