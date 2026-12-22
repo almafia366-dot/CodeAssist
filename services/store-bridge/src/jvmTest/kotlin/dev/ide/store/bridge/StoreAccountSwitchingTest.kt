@@ -10,6 +10,9 @@ import dev.ide.store.StoreProvider
 import dev.ide.store.StoreResult
 import dev.ide.ui.backend.UiSignInPhase
 import dev.ide.ui.backend.UiStoreAuthState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
@@ -84,7 +87,7 @@ class StoreAccountSwitchingTest {
         b = StoreAccounts(accounts, onSignedIn = { account ->
             seenWhileAdopting += b.authState().value
             account.copy(handle = account.handle ?: "${account.userId}_handle")
-        })
+        }, scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined))
         awaitAccount(b, "alice")
         seenWhileAdopting.clear()
         return b
