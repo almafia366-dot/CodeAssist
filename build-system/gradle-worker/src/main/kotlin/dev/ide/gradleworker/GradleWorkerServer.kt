@@ -218,12 +218,12 @@ class GradleWorkerServer(
             findBuildOutputDirectories(projectRoot).forEach { outputs ->
                 val moduleRoot = outputs.parent.parent
                 val modulePrefix = projectRoot.relativize(moduleRoot).toString()
-                    .replace('\\\\', '/')
+                    .replace('\\', '/')
                     .let { if (it.isEmpty()) "" else "$it/" }
                 Files.walk(outputs).use { outputPaths ->
                     outputPaths.filter { path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) }
                         .forEach { file ->
-                            val relative = outputs.relativize(file).toString().replace('\\\\', '/')
+                            val relative = outputs.relativize(file).toString().replace('\\', '/')
                             addFile(file, "outputs/$modulePrefix$relative")
                         }
                 }
@@ -242,7 +242,7 @@ class GradleWorkerServer(
                 }
                 if (dir != projectRoot && name == "build") {
                     val outputs = dir.resolve("outputs")
-                    if (Files.isDirectory(outputs, LinkOption.NOFOLLOW_LINKS)) result += outputs
+                    if (Files.isDirectory(outputs, LinkOption.NOFOLLOW_LINKS)) result.add(outputs)
                     return FileVisitResult.SKIP_SUBTREE
                 }
                 return FileVisitResult.CONTINUE
