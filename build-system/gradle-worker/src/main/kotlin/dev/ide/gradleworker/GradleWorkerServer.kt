@@ -7,6 +7,9 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.FileVisitResult
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -212,26 +215,40 @@ class GradleWorkerServer(
             zip.putNextEntry(ZipEntry("result.properties"))
             zip.write(result.toByteArray(StandardCharsets.UTF_8))
             zip.closeEntry()
-            Files.walk(projectRoot).use { projectPaths ->
-                projectPaths.filter { path ->
-                    Files.isDirectory(path) && path.fileName.toString() == "outputs" &&
-                        path.parent?.fileName?.toString() == "build"
-                }.forEach { outputs ->
-                    val moduleRoot = outputs.parent.parent
-                    val modulePrefix = projectRoot.relativize(moduleRoot).toString()
-                        .replace('\\\\', '/')
-                        .let { if (it.isEmpty()) "" else "$it/" }
-                    Files.walk(outputs).use { outputPaths ->
-                        outputPaths.filter { path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) }
-                            .forEach { file ->
-                                val relative = outputs.relativize(file).toString().replace('\\\\', '/')
-                                addFile(file, "outputs/$modulePrefix$relative")
-                            }
-                    }
+            findBuildOutputDirectories(projectRoot).forEach { outputs ->
+                val moduleRoot = outputs.parent.parent
+                val modulePrefix = projectRoot.relativize(moduleRoot).toString()
+                    .replace('\\\\', '/')
+                    .let { if (it.isEmpty()) "" else "$it/" }
+                Files.walk(outputs).use { outputPaths ->
+                    outputPaths.filter { path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) }
+                        .forEach { file ->
+                            val relative = outputs.relativize(file).toString().replace('\\\\', '/')
+                            addFile(file, "outputs/$modulePrefix$relative")
+                        }
                 }
             }
         }
         return bytes.toByteArray()
+    }
+
+    private fun findBuildOutputDirectories(projectRoot: Path): List<Path> {
+        val result = ArrayList<Path>()
+        Files.walkFileTree(projectRoot, object : SimpleFileVisitor<Path>() {
+            override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
+                val name = dir.fileName?.toString()
+                if (dir != projectRoot && name in setOf(".git", ".gradle", ".gradle-home")) {
+                    return FileVisitResult.SKIP_SUBTREE
+                }
+                if (dir != projectRoot && name == "build") {
+                    val outputs = dir.resolve("outputs")
+                    if (Files.isDirectory(outputs, LinkOption.NOFOLLOW_LINKS)) result += outputs
+                    return FileVisitResult.SKIP_SUBTREE
+                }
+                return FileVisitResult.CONTINUE
+            }
+        })
+        return result
     }
 
     private fun readBounded(exchange: HttpExchange, limit: Long): ByteArray {
