@@ -132,6 +132,7 @@ class GradleWorkerServer(
         environment["GRADLE_USER_HOME"] = directory.resolve(".gradle-home").toString()
         val process = builder.start()
         if (!process.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS)) {
+            process.toHandle().descendants().forEach { child -> child.destroyForcibly() }
             process.destroy()
             if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
             throw IOException("Gradle exceeded the ${timeoutSeconds}s worker timeout.")
@@ -141,9 +142,13 @@ class GradleWorkerServer(
 
     private fun extractProject(archive: ByteArray, destination: Path): Path {
         val root = destination.toAbsolutePath().normalize()
+        var extractedBytes = 0L
+        var entryCount = 0
         ZipInputStream(archive.inputStream()).use { zip ->
             while (true) {
                 val item = zip.nextEntry ?: break
+                entryCount++
+                require(entryCount <= 100_000) { "Archive contains too many entries." }
                 val target = root.resolve(item.name).normalize()
                 require(target.startsWith(root) && target != root) { "Archive contains an unsafe path." }
                 if (item.isDirectory) {
@@ -157,7 +162,10 @@ class GradleWorkerServer(
                             val count = zip.read(buffer)
                             if (count < 0) break
                             total += count
-                            require(total <= maxUploadBytes) { "Archive entry exceeds the upload limit." }
+                            extractedBytes += count
+                            require(total <= maxUploadBytes && extractedBytes <= maxUploadBytes) {
+                                "Expanded project archive exceeds the upload limit."
+                            }
                             output.write(buffer, 0, count)
                         }
                     }
@@ -188,8 +196,11 @@ class GradleWorkerServer(
     ): ByteArray {
         val bytes = ByteArrayOutputStream()
         ZipOutputStream(bytes).use { zip ->
+            var bundledBytes = 0L
             fun addFile(file: Path, name: String) {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return
+                bundledBytes += Files.size(file)
+                require(bundledBytes <= maxResponseBytes) { "Build outputs exceed the configured response limit." }
                 zip.putNextEntry(ZipEntry(name))
                 Files.newInputStream(file).use { it.copyTo(zip) }
                 zip.closeEntry()
