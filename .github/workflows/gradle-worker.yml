@@ -152,5 +152,5 @@ jobs:
           unzip -q "$root/result.zip" -d "$root/result"
           test -s "$root/result/outputs/apk/debug/app-debug.apk"
           unzip -t "$root/result/outputs/apk/debug/app-debug.apk"
-          grep -q '^exitCode=0 "$root/result/result.properties"
+          grep -q '^exitCode=0$' "$root/result/result.properties"
           echo "Remote Gradle worker assembled a real Android APK with AGP 9.2.1."
