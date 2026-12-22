@@ -129,7 +129,7 @@ jobs:
           GRADLE_EXECUTABLE="$(command -v gradle)" \
           GRADLE_WORKER_PORT=18788 \
           ANDROID_HOME="$ANDROID_HOME" \
-          ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}" \\
+          ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}" \
             build-system/gradle-worker/build/install/gradle-worker/bin/gradle-worker >"$root/worker.log" 2>&1 &
           worker_pid=$!
           trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
