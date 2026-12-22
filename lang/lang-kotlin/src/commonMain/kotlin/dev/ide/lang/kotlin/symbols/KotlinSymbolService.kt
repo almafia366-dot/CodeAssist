@@ -828,10 +828,22 @@ class KotlinSymbolService(
      *  matches — a constructor callee carries only the simple name), or null when no project source declares it
      *  (a library/synthetic type). For cross-file Compose-preview lowering. */
     fun sourceFileDeclaringType(fqn: String): PreviewSourceFile? {
+        return sourceFilesDeclaringType(fqn).lastOrNull()
+    }
+
+    /**
+     * Every project source file declaring [fqn] (or its simple name). Unlike [sourceFileDeclaringType], this
+     * preserves duplicate expect/actual declarations across Kotlin Multiplatform source sets. Preview lowering
+     * must inspect the candidates and prefer an `actual` implementation over the bodyless `expect` contract.
+     */
+    fun sourceFilesDeclaringType(fqn: String): List<PreviewSourceFile> {
         val m = model()
-        val raw = m.classByFqn[fqn]
-            ?: m.classByFqn.values.firstOrNull { it.simpleName == fqn.substringAfterLast('.') }
-        return previewSourceFile(raw?.ctx?.path)
+        val simple = fqn.substringAfterLast('.')
+        return m.files.asSequence()
+            .flatMap { file -> file.classes.asSequence().filter { it.fqn == fqn || it.simpleName == simple } }
+            .mapNotNull { raw -> previewSourceFile(raw.ctx.path) }
+            .distinctBy { it.file.path }
+            .toList()
     }
 
     /** The source files declaring a top-level CALLABLE named [name] — a function (INCLUDING a top-level
