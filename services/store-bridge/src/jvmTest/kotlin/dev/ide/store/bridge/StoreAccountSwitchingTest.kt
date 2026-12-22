@@ -90,14 +90,25 @@ class StoreAccountSwitchingTest {
      */
     private class DeferredDispatcher : CoroutineDispatcher() {
         private val queued = ArrayDeque<Runnable>()
+        private var enabled = false
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
-            synchronized(queued) { queued.addLast(block) }
+            val runNow = synchronized(queued) {
+                if (enabled) {
+                    true
+                } else {
+                    queued.addLast(block)
+                    false
+                }
+            }
+            // After construction, behave like a normal dispatcher so later launches are not stranded.
+            if (runNow) block.run()
         }
 
         fun drain() {
             while (true) {
                 val next = synchronized(queued) {
+                    enabled = true
                     if (queued.isEmpty()) null else queued.removeFirst()
                 } ?: return
                 next.run()
