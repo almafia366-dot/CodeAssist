@@ -26,11 +26,11 @@ jobs:
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "9.5.1"
+          gradle-version: "9.6.0"
       - uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-36 build-tools;36.0.0"
-      - name: Test worker protocol and security checks (Gradle 9.5.1)
+      - name: Test worker protocol and security checks (Gradle 9.6.0)
         run: gradle :gradle-worker:test :gradle-worker:installDist --no-daemon
 
       - name: Execute a real Gradle build through the worker HTTP boundary
@@ -71,7 +71,7 @@ jobs:
             --data-binary @"$root/project.zip" \
             -D "$root/response.headers" \
             -o "$root/result.zip" \
-            "http://127.0.0.1:18787/v1/build?gradleVersion=9.5.1&tasks=remoteSmoke"
+            "http://127.0.0.1:18787/v1/build?gradleVersion=9.6.0&tasks=remoteSmoke"
 
           grep -qi '^X-Gradle-Exit-Code: 0' "$root/response.headers"
           mkdir "$root/result"
@@ -79,7 +79,7 @@ jobs:
           grep -q 'REMOTE_GRADLE_WORKER_SMOKE_OK' "$root/result/build.log"
           test "$(cat "$root/result/outputs/remote-worker.txt")" = "remote-gradle-ok"
           grep -q '^exitCode=0$' "$root/result/result.properties"
-          echo "Remote Gradle worker executed a real Gradle 9.5.1 task successfully."
+          echo "Remote Gradle worker executed a real Gradle 9.6.0 task successfully."
 
       - name: Assemble a real Android APK through the remote worker
         shell: bash
@@ -107,7 +107,7 @@ jobs:
           EOF
           cat > "$root/project/app/build.gradle.kts" <<'EOF'
           plugins {
-              id("com.android.application") version "9.5.1"
+              id("com.android.application") version "9.6.0"
           }
           android {
               namespace = "dev.ide.remote.smoke"
@@ -145,7 +145,7 @@ jobs:
             --data-binary @"$root/project.zip" \
             -D "$root/response.headers" \
             -o "$root/result.zip" \
-            "http://127.0.0.1:18788/v1/build?gradleVersion=9.5.1&tasks=:app:assembleDebug"
+            "http://127.0.0.1:18788/v1/build?gradleVersion=9.6.0&tasks=:app:assembleDebug"
 
           mkdir "$root/result"
           unzip -q "$root/result.zip" -d "$root/result"
@@ -161,4 +161,4 @@ jobs:
           apk="$root/result/outputs/app/apk/debug/app-debug.apk"
           test -s "$apk"
           unzip -t "$apk"
-          echo "Remote Gradle worker assembled a real Android APK with AGP 9.5.1."
+          echo "Remote Gradle worker assembled a real Android APK with AGP 9.6.0."
