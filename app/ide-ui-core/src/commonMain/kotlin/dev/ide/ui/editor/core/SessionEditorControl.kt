@@ -79,20 +79,20 @@ class SessionEditorControl(
 
     override fun undo(): Boolean {
         var done = false
-        onMain { if (isOpen) done = session.undo() }
-        return done
+        val ranOnCaller = onMain { if (isOpen) done = session.undo() }
+        return ranOnCaller && done
     }
 
     override fun redo(): Boolean {
         var done = false
-        onMain { if (isOpen) done = session.redo() }
-        return done
+        val ranOnCaller = onMain { if (isOpen) done = session.redo() }
+        return ranOnCaller && done
     }
 
     override fun runCommand(id: String): Boolean {
         var ran = false
-        onMain { if (isOpen) ran = session.view?.runCommand(id) ?: false }
-        return ran
+        val ranOnCaller = onMain { if (isOpen) ran = session.view?.runCommand(id) ?: false }
+        return ranOnCaller && ran
     }
 
     override fun scrollToLine(line: Int) {
