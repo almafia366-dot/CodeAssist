@@ -106,6 +106,7 @@ gradle.rootProject {
 
 // The pure-Kotlin/JVM framework — builds and tests with no Android SDK or Compose toolchain.
 include(
+    ":gradle-worker", // isolated JVM worker that executes real Gradle builds over an authenticated HTTP boundary
     ":platform-core",
     ":platform-json", // dependency-free JSON reader/writer; multiplatform, so the store transport can use it
     ":vfs-api",
