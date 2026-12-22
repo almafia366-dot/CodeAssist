@@ -13,7 +13,7 @@ Requests use `Authorization: Bearer <token>`. The worker validates the configure
 
 ## Running locally
 
-Build with `./gradlew :gradle-worker:installDist`, then set `GRADLE_WORKER_TOKEN` to a random secret of at least 32 characters. `GRADLE_EXECUTABLE` selects the host Gradle executable (defaults to `gradle`); `GRADLE_WORKER_HOST` and `GRADLE_WORKER_PORT` default to `127.0.0.1` and `8787`. Run the generated launcher under `gradle-worker/build/install/gradle-worker/bin`.
+Build with `./gradlew :gradle-worker:installDist`, then set `GRADLE_WORKER_TOKEN` to a random secret of at least 32 characters. `GRADLE_EXECUTABLE` selects the host Gradle executable (defaults to `gradle`); `GRADLE_WORKER_HOST` and `GRADLE_WORKER_PORT` default to `127.0.0.1` and `8787`. Run the generated launcher under `build-system/gradle-worker/build/install/gradle-worker/bin`.
 
 ## Security status — do not expose this first slice publicly
 
