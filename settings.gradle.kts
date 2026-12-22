@@ -42,6 +42,11 @@ dependencyResolutionManagement {
     // Modules must not declare their own repositories; all resolution flows through here.
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Google-hosted Maven Central mirror for JGit: avoid transient 429 responses from repo.maven.apache.org.
+        // Keep the filter narrow; all other Central dependencies retain the normal Maven Central route.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            content { includeModule("org.eclipse.jgit", "org.eclipse.jgit") }
+        }
         mavenCentral()
         google() // Compose Multiplatform / AndroidX artifacts
         // :kotlin-compiler-deps only: the unshaded `-for-ide` compiler and the un-relocated IntelliJ platform
