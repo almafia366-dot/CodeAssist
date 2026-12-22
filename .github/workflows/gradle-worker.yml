@@ -73,5 +73,5 @@ jobs:
           unzip -q "$root/result.zip" -d "$root/result"
           grep -q 'REMOTE_GRADLE_WORKER_SMOKE_OK' "$root/result/build.log"
           test "$(cat "$root/result/outputs/remote-worker.txt")" = "remote-gradle-ok"
-          grep -q '^exitCode=0 "$root/result/result.properties"
+          grep -q '^exitCode=0$' "$root/result/result.properties"
           echo "Remote Gradle worker executed a real Gradle 9.2.1 task successfully."
