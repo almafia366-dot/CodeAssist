@@ -212,12 +212,21 @@ class GradleWorkerServer(
             zip.putNextEntry(ZipEntry("result.properties"))
             zip.write(result.toByteArray(StandardCharsets.UTF_8))
             zip.closeEntry()
-            val outputs = projectRoot.resolve("build/outputs")
-            if (Files.isDirectory(outputs)) {
-                Files.walk(outputs).use { stream ->
-                    stream.filter { path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) }.forEach { file ->
-                        val relative = outputs.relativize(file).toString().replace('\\\\', '/')
-                        addFile(file, "outputs/$relative")
+            Files.walk(projectRoot).use { projectPaths ->
+                projectPaths.filter { path ->
+                    Files.isDirectory(path) && path.fileName.toString() == "outputs" &&
+                        path.parent?.fileName?.toString() == "build"
+                }.forEach { outputs ->
+                    val moduleRoot = outputs.parent.parent
+                    val modulePrefix = projectRoot.relativize(moduleRoot).toString()
+                        .replace('\\\\', '/')
+                        .let { if (it.isEmpty()) "" else "$it/" }
+                    Files.walk(outputs).use { outputPaths ->
+                        outputPaths.filter { path -> Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) }
+                            .forEach { file ->
+                                val relative = outputs.relativize(file).toString().replace('\\\\', '/')
+                                addFile(file, "outputs/$modulePrefix$relative")
+                            }
                     }
                 }
             }
