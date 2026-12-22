@@ -3,7 +3,7 @@ name: Remote Gradle worker
 on:
   pull_request:
     paths:
-      - "gradle-worker/**"
+      - "build-system/gradle-worker/**"
       - "settings.gradle.kts"
       - "docs/remote-gradle-worker.md"
       - ".github/workflows/gradle-worker.yml"
