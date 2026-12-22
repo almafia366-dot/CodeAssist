@@ -269,7 +269,7 @@ val layers = mapOf(
     ),
     // The build system. Named `build-system` rather than `build` because `build/` is the root
     // project's own Gradle output directory.
-    "build-system" to listOf("build-api", "build-engine", "jvm-build"),
+    "build-system" to listOf("build-api", "build-engine", "jvm-build", "gradle-worker"),
     // Executing project code on device: the source interpreter, the bytecode VM, and the AWT/Swing
     // surface an interpreted program draws into.
     "run" to listOf("interp-api", "interp-core", "interp-impl", "interp-compose", "jvm-interp", "jvm-vm", "jvm-vm-fixtures", "awt-toolkit"),
