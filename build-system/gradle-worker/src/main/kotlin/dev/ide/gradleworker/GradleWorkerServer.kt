@@ -124,10 +124,12 @@ class GradleWorkerServer(
             .redirectErrorStream(true).redirectOutput(logFile.toFile())
         val environment = builder.environment()
         val path = environment["PATH"]
-        val javaHome = environment["JAVA_HOME"]
+        val inherited = listOf(
+            "JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"
+        ).associateWithNotNull { environment[it] }
         environment.clear()
         if (path != null) environment["PATH"] = path
-        if (javaHome != null) environment["JAVA_HOME"] = javaHome
+        environment.putAll(inherited)
         environment["HOME"] = directory.toString()
         environment["GRADLE_USER_HOME"] = directory.resolve(".gradle-home").toString()
         val process = builder.start()
@@ -240,6 +242,9 @@ class GradleWorkerServer(
         }
         return output.toByteArray()
     }
+
+    private fun <K, V : Any> Map<K, V?>.associateWithNotNull(): Map<K, V> =
+        entries.mapNotNull { (key, value) -> value?.let { key to it } }.toMap()
 
     private fun parseQuery(raw: String): Map<String, String> =
         raw.split('&').filter(String::isNotBlank).associate { part ->
