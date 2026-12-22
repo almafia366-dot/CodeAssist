@@ -25,6 +25,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.2.1"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
       - name: Test worker protocol and security checks
         run: gradle :gradle-worker:test :gradle-worker:installDist --no-daemon
 
@@ -75,3 +78,77 @@ jobs:
           test "$(cat "$root/result/outputs/remote-worker.txt")" = "remote-gradle-ok"
           grep -q '^exitCode=0$' "$root/result/result.properties"
           echo "Remote Gradle worker executed a real Gradle 9.2.1 task successfully."
+
+      - name: Assemble a real Android APK through the remote worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/worker-android-smoke"
+          mkdir -p "$root/project/app/src/main"
+          cat > "$root/project/settings.gradle.kts" <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "remote-android-smoke"
+          include(":app")
+          EOF
+          cat > "$root/project/app/build.gradle.kts" <<'EOF'
+          plugins {
+              id("com.android.application") version "9.2.1"
+          }
+          android {
+              namespace = "dev.ide.remote.smoke"
+              compileSdk = 36
+              defaultConfig {
+                  applicationId = "dev.ide.remote.smoke"
+                  minSdk = 23
+                  targetSdk = 36
+              }
+          }
+          EOF
+          cat > "$root/project/app/src/main/AndroidManifest.xml" <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Remote Worker Smoke" />
+          </manifest>
+          EOF
+          (cd "$root/project" && zip -qr "$root/project.zip" .)
+
+          token="$(openssl rand -hex 32)"
+          GRADLE_WORKER_TOKEN="$token" \
+          GRADLE_EXECUTABLE="$(command -v gradle)" \
+          GRADLE_WORKER_PORT=18788 \
+          ANDROID_HOME="$ANDROID_HOME" \
+          ANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            build-system/gradle-worker/build/install/gradle-worker/bin/gradle-worker >"$root/worker.log" 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+
+          curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 1 \
+            -H "Authorization: Bearer $token" http://127.0.0.1:18788/v1/health
+
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $token" \
+            -H "Content-Type: application/zip" \
+            --data-binary @"$root/project.zip" \
+            -D "$root/response.headers" \
+            -o "$root/result.zip" \
+            "http://127.0.0.1:18788/v1/build?gradleVersion=9.2.1&tasks=:app:assembleDebug"
+
+          grep -qi '^X-Gradle-Exit-Code: 0' "$root/response.headers"
+          mkdir "$root/result"
+          unzip -q "$root/result.zip" -d "$root/result"
+          test -s "$root/result/outputs/apk/debug/app-debug.apk"
+          unzip -t "$root/result/outputs/apk/debug/app-debug.apk"
+          grep -q '^exitCode=0 "$root/result/result.properties"
+          echo "Remote Gradle worker assembled a real Android APK with AGP 9.2.1."
