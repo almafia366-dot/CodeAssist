@@ -27,6 +27,10 @@ Only a host that explicitly supplies a compatible JVM execution environment may:
 
 No Gradle build script, downloaded plugin, or Gradle distribution class may be loaded into the IDE's ART process.
 
+## Android host probe added
+
+`KotlinAnalysisArtParityTest.recordsAndroidGradleJvmHostCapabilities` now runs in the existing API 26 nightly/manual emulator job. It records the ART runtime identity, Java runtime properties, JDK module/tool markers, and executable `java` launcher candidates. Any discovered launcher is actually invoked with `-version` under a 10-second timeout. This is intentionally a host-capability probe, not a Gradle success claim. Read the `GradleJvmHostProbe` log lines in the `android-parity-reports` artifact. The probe must run on a connected emulator/device before drawing a device-level conclusion; the ordinary JVM CI job cannot answer this question.
+
 ## Host options that must be proven before implementation
 
 ### A. Android-bundled JVM host
