@@ -9,7 +9,7 @@ The Android app remains an ART client. A separate conventional JVM host runs Gra
 - `GET /v1/health` — authenticated JVM/runtime health.
 - `POST /v1/build?gradleVersion=9.2.1&tasks=assembleDebug` — upload a ZIP project workspace and receive a ZIP result containing `build.log`, `result.properties`, and files produced under `build/outputs`.
 
-Requests use `Authorization: Bearer <token>`. The worker validates the configured Gradle version before running the requested task list. Uploads and returned bundles are size-limited; archive paths are normalized and Zip Slip entries are rejected; each request gets a fresh temporary workspace and Gradle user home; process execution has a hard timeout; the worker does not inherit arbitrary environment variables.
+Requests use `Authorization: Bearer <token>`. The worker validates the configured Gradle version before running the requested task list. Uploads and returned bundles are size-limited; archive paths are normalized and Zip Slip entries are rejected; each request gets a fresh temporary workspace and Gradle user home; process execution has a hard timeout; the worker does not inherit arbitrary environment variables. Only `PATH`, `JAVA_HOME`, and explicitly configured Android SDK/NDK path variables are forwarded, so an Android worker must provision its SDK and set `ANDROID_HOME` or `ANDROID_SDK_ROOT`.
 
 ## Running locally
 
