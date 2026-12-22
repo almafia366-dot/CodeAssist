@@ -11,6 +11,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -28,8 +29,9 @@ class GradleWorkerServer(
     private val maxResponseBytes: Long = 100L * 1024 * 1024,
     private val buildTimeoutSeconds: Long = 15 * 60,
 ) : AutoCloseable {
+    private val executor: ExecutorService = Executors.newFixedThreadPool(2)
     private val server = HttpServer.create(InetSocketAddress(host, port), 0).apply {
-        executor = Executors.newFixedThreadPool(2)
+        executor = this@GradleWorkerServer.executor
         createContext("/") { exchange -> handle(exchange) }
     }
 
@@ -47,6 +49,7 @@ class GradleWorkerServer(
 
     override fun close() {
         server.stop(1)
+        executor.shutdownNow()
     }
 
     private fun handle(exchange: HttpExchange) {
@@ -192,7 +195,7 @@ class GradleWorkerServer(
                 zip.closeEntry()
             }
             addFile(logFile, "build.log")
-            val result = "gradleVersion=$version\\nexitCode=$exitCode\\ntasks=${tasks.joinToString(",")}\\n"
+            val result = "gradleVersion=$version\nexitCode=$exitCode\ntasks=${tasks.joinToString(",")}\n"
             zip.putNextEntry(ZipEntry("result.properties"))
             zip.write(result.toByteArray(StandardCharsets.UTF_8))
             zip.closeEntry()
