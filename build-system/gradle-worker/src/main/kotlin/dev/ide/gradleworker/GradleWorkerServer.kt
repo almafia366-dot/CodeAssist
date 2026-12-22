@@ -237,7 +237,7 @@ class GradleWorkerServer(
         Files.walkFileTree(projectRoot, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 val name = dir.fileName?.toString()
-                if (dir != projectRoot && name in setOf(".git", ".gradle", ".gradle-home")) {
+                if (dir != projectRoot && (name == ".git" || name == ".gradle" || name == ".gradle-home")) {
                     return FileVisitResult.SKIP_SUBTREE
                 }
                 if (dir != projectRoot && name == "build") {
