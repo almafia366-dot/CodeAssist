@@ -21,7 +21,7 @@ class GradleDistributionResolverTest {
             """
             distributionBase=GRADLE_USER_HOME
             distributionPath=wrapper/dists
-            distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10.2-bin.zip
+            distributionUrl=https\://services.gradle.org/distributions/gradle-8.10.2-bin.zip
             zipStoreBase=GRADLE_USER_HOME
             zipStorePath=wrapper/dists
             """.trimIndent()
@@ -91,7 +91,7 @@ class GradleDistributionResolverTest {
         val installation = tempDir.resolve("gradle-8.8")
         val launcher = installation.resolve("bin/gradle")
         Files.createDirectories(launcher.parent)
-        Files.writeString(launcher, "#!/bin/sh\\n")
+        Files.writeString(launcher, "#!/bin/sh\n")
 
         val result = GradleDistributionResolver.fromLocalInstallation(installation)
 
