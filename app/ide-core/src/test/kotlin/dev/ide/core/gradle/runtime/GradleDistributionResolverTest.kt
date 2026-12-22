@@ -92,6 +92,9 @@ class GradleDistributionResolverTest {
         val launcher = installation.resolve("bin/gradle")
         Files.createDirectories(launcher.parent)
         Files.writeString(launcher, "#!/bin/sh\n")
+        val gradleLibrary = installation.resolve("lib")
+        Files.createDirectories(gradleLibrary)
+        Files.writeString(gradleLibrary.resolve("gradle-launcher-8.8.jar"), "fixture")
 
         val result = GradleDistributionResolver.fromLocalInstallation(installation)
 
@@ -106,6 +109,18 @@ class GradleDistributionResolverTest {
 
         assertFailsWith<GradleDistributionException> {
             GradleDistributionResolver.fromLocalInstallation(empty)
+        }
+    }
+
+    @Test
+    fun rejectsLauncherOnlyDirectoriesThatAreNotCompleteGradleDistributions() {
+        val installation = tempDir.resolve("incomplete-gradle")
+        val launcher = installation.resolve("bin/gradle")
+        Files.createDirectories(launcher.parent)
+        Files.writeString(launcher, "#!/bin/sh\\n")
+
+        assertFailsWith<GradleDistributionException> {
+            GradleDistributionResolver.fromLocalInstallation(installation)
         }
     }
 }
