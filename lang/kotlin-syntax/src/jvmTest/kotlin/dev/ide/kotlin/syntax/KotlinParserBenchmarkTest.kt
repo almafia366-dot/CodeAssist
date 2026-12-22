@@ -70,8 +70,26 @@ class KotlinParserBenchmarkTest {
         // Warm up both: HotSpot needs it, and the PSI environment stands itself up on first use.
         repeat(3) { samples.forEach { KotlinSyntax.parse(it.text); parsePsi(it.name, it.text) } }
 
-        val oursNanos = fastestNanos(5) { samples.forEach { KotlinSyntax.parse(it.text) } }
-        val psiNanos = fastestNanos(5) { samples.forEach { parsePsi(it.name, it.text) } }
+        // Compare paired rounds and alternate execution order. Measuring each parser in one separate
+        // block lets runner scheduling, CPU-frequency changes, and thermal scaling bias the ratio.
+        // A median across paired rounds is more representative than comparing two independent minima.
+        val vendoredRounds = ArrayList<Long>()
+        val psiRounds = ArrayList<Long>()
+        repeat(7) { round ->
+            var vendoredNanos = 0L
+            var psiNanos = 0L
+            if (round % 2 == 0) {
+                vendoredNanos = fastestNanos(1) { samples.forEach { KotlinSyntax.parse(it.text) } }
+                psiNanos = fastestNanos(1) { samples.forEach { parsePsi(it.name, it.text) } }
+            } else {
+                psiNanos = fastestNanos(1) { samples.forEach { parsePsi(it.name, it.text) } }
+                vendoredNanos = fastestNanos(1) { samples.forEach { KotlinSyntax.parse(it.text) } }
+            }
+            vendoredRounds += vendoredNanos
+            psiRounds += psiNanos
+        }
+        val oursNanos = vendoredRounds.sorted()[vendoredRounds.size / 2]
+        val psiNanos = psiRounds.sorted()[psiRounds.size / 2]
 
         val ratio = psiNanos.toDouble() / oursNanos
         println(
