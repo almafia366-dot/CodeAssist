@@ -15,6 +15,8 @@ permissions:
 jobs:
   worker:
     runs-on: ubuntu-latest
+    env:
+      CI_CORE_ONLY: "true"
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
