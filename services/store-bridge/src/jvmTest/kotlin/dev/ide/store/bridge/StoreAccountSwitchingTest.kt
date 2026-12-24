@@ -10,8 +10,13 @@ import dev.ide.store.StoreProvider
 import dev.ide.store.StoreResult
 import dev.ide.ui.backend.UiSignInPhase
 import dev.ide.ui.backend.UiStoreAuthState
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import java.util.ArrayDeque
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -79,12 +84,46 @@ class StoreAccountSwitchingTest {
     /** What the screens could see at the moment an account was being adopted. */
     private val seenWhileAdopting = CopyOnWriteArrayList<UiStoreAuthState>()
 
+    /**
+     * Cold-start restoration must not run until [bridge] has finished assigning the instance.
+     * An Unconfined dispatcher runs the constructor's launch inline, before [b] is initialized.
+     */
+    private class DeferredDispatcher : CoroutineDispatcher() {
+        private val queued = ArrayDeque<Runnable>()
+        private var enabled = false
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val runNow = synchronized(queued) {
+                if (enabled) {
+                    true
+                } else {
+                    queued.addLast(block)
+                    false
+                }
+            }
+            // After construction, behave like a normal dispatcher so later launches are not stranded.
+            if (runNow) block.run()
+        }
+
+        fun drain() {
+            while (true) {
+                val next = synchronized(queued) {
+                    enabled = true
+                    if (queued.isEmpty()) null else queued.removeFirst()
+                } ?: return
+                next.run()
+            }
+        }
+    }
+
     private fun bridge(accounts: Accounts): StoreAccounts {
         lateinit var b: StoreAccounts
+        val dispatcher = DeferredDispatcher()
         b = StoreAccounts(accounts, onSignedIn = { account ->
             seenWhileAdopting += b.authState().value
             account.copy(handle = account.handle ?: "${account.userId}_handle")
-        })
+        }, scope = CoroutineScope(SupervisorJob() + dispatcher))
+        dispatcher.drain()
         awaitAccount(b, "alice")
         seenWhileAdopting.clear()
         return b

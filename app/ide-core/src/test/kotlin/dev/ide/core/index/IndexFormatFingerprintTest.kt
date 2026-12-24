@@ -69,7 +69,12 @@ class IndexFormatFingerprintTest {
             )
         }
         if (stale.isNotEmpty()) {
-            fail("index-fingerprints.txt is behind the indexers:\n  " + stale.joinToString("\n  ") + "\nRe-record it:\n  $update")
+            val actual = stale.mapNotNull { item ->
+                val id = item.substringBefore(" (")
+                current.indexes[id]?.let { "$id v${it.version} ${it.hash}" }
+            }
+            fail("index-fingerprints.txt is behind the indexers:\n  " + stale.joinToString("\n  ") +
+                "\nCurrent fingerprints:\n  " + actual.joinToString("\n  ") + "\nRe-record it:\n  $update")
         }
     }
 

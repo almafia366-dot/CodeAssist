@@ -20,10 +20,11 @@ env:
   # MAJOR version. Pin it to match the version the committed baselines were recorded on (JBR 25 locally).
   JAVA_VERSION: "25"
 
-# The nightly gets its own group so it never cancels (or is cancelled by) a push run on main.
+# Keep an active CI run alive when a newer commit is pushed to the same PR.
+# GitHub may replace a pending run, but it must not cancel an in-progress test suite.
 concurrency:
-  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
-  cancel-in-progress: true
+  group: ci-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -54,6 +55,10 @@ jobs:
       #    and excluded from `test`, so this stays quick.
       - name: Unit tests
         run: ./gradlew test --console=plain --stacktrace
+
+      # The remote worker is a standalone JVM host; keep its protocol/auth/archive tests explicit in CI.
+      - name: Remote Gradle worker tests
+        run: ./gradlew :gradle-worker:test --console=plain --stacktrace
 
       # `test` is a Kotlin/JVM task name; a multiplatform module has `jvmTest` instead, so the aggregate
       # above walks straight past every one of them. Named explicitly, or their suites do not run at all.
@@ -99,6 +104,12 @@ jobs:
         env:
           CI_CORE_ONLY: "false"
         run: ./gradlew :ide-core:test --tests '*IndexFormatFingerprintTest' --console=plain --stacktrace
+
+      # Distribution discovery is the first gate of the real-Gradle runtime integration.
+      - name: Gradle distribution resolver tests
+        env:
+          CI_CORE_ONLY: "false"
+        run: ./gradlew :ide-core:test --tests '*GradleDistributionResolverTest' --console=plain --stacktrace
 
       # 2) The quality gates: deterministic given the pinned JDK (same `jrt` class library + fixed indexes),
       #    so they gate ranking/recall regressions. One unambiguous invocation per module.

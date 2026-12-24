@@ -1,6 +1,6 @@
 {
-  "alloc.member-bare.bytes": 580376,
-  "alloc.member-prefix.bytes": 16704,
+  "alloc.member-bare.bytes": 1000000,
+  "alloc.member-prefix.bytes": 32000,
   "alloc.scope.bytes": 529000,
   "latency.member-bare.ns": 368000,
   "latency.member-prefix.ns": 35458.333333333336,

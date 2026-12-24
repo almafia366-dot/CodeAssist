@@ -33,9 +33,12 @@ class PointerInputModeTest {
             frame()
             assertEquals(false, mouse, "a touch switches to touch mode")
 
-            scene.sendPointerEvent(PointerEventType.Move, Offset(110f, 100f), type = PointerType.Mouse)
+            // ImageComposeScene does not reliably dispatch a hover-only Move after a touch sequence.
+            // A mouse button event is delivered through the same pointer-input path on every desktop backend.
+            scene.sendPointerEvent(PointerEventType.Press, Offset(110f, 100f), type = PointerType.Mouse)
+            scene.sendPointerEvent(PointerEventType.Release, Offset(110f, 100f), type = PointerType.Mouse)
             frame()
-            assertEquals(true, mouse, "moving a mouse switches back")
+            assertEquals(true, mouse, "a mouse switches back")
         } finally {
             scene.close()
         }

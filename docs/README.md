@@ -45,6 +45,8 @@ and follow the links into each subsystem.
   round-trips block edits back to byte-for-byte source.
 - [build-system.md](build-system.md) — the `BuildSystem` SPI, the incremental task engine, the native
   Java and Android pipelines, and the Gradle compatibility layer.
+- [gradle-runtime-phase-2.md](gradle-runtime-phase-2.md) — the verified ART/JVM execution boundary, host options,
+  implementation sequence, and acceptance gates for real Gradle execution.
 - [github-action.md](github-action.md) — building CodeAssist projects in CI: the `codeassist` headless
   launcher and the `codeassist-build` GitHub Action over it.
 - [custom-build-plugins.md](custom-build-plugins.md): the step-by-step guide to extending the build.
