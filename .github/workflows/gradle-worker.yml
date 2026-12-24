@@ -107,7 +107,7 @@ jobs:
           EOF
           cat > "$root/project/app/build.gradle.kts" <<'EOF'
           plugins {
-              id("com.android.application") version "9.6.0"
+              id("com.android.application") version "9.2.1"
           }
           android {
               namespace = "dev.ide.remote.smoke"
@@ -161,4 +161,4 @@ jobs:
           apk="$root/result/outputs/app/apk/debug/app-debug.apk"
           test -s "$apk"
           unzip -t "$apk"
-          echo "Remote Gradle worker assembled a real Android APK with AGP 9.6.0."
+          echo "Remote Gradle worker assembled a real Android APK with AGP 9.2.1."
