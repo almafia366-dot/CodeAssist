@@ -24,6 +24,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
+      # AGP 9.2.1 requires Gradle 9.6.0; keep the host CLI and worker request aligned.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.6.0"
