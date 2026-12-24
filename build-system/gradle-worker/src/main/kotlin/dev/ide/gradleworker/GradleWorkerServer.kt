@@ -142,7 +142,7 @@ class GradleWorkerServer(
             if (!process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) process.destroyForcibly()
             throw IOException("Gradle exceeded the ${timeoutSeconds}s worker timeout.")
         }
-        return process.exitValue() to if (Files.exists(logFile)) Files.readString(logFile) else ""
+        return process.exitValue() to if (Files.exists(logFile)) String(Files.readAllBytes(logFile), StandardCharsets.UTF_8) else ""
     }
 
     private fun extractProject(archive: ByteArray, destination: Path): Path {
