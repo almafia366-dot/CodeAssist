@@ -23,7 +23,7 @@ env:
 # Keep an active CI run alive when a newer commit is pushed to the same PR.
 # GitHub may replace a pending run, but it must not cancel an in-progress test suite.
 concurrency:
-  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-nightly' || '' }}
+  group: ci-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
