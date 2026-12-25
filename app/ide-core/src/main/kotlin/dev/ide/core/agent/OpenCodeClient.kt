@@ -53,10 +53,18 @@ internal class OpenCodeClient(
         }.sortedBy { it.name.lowercase() }
     }
 
-    suspend fun health(): Boolean = withContext(Dispatchers.IO) {
+    /** Version is informational only: no release number is required or pinned by this client. */
+    data class ServerInfo(val healthy: Boolean, val version: String? = null)
+
+    suspend fun serverInfo(): ServerInfo = withContext(Dispatchers.IO) {
         val response = request("GET", "/global/health")
-        response["healthy"]?.jsonPrimitive?.content == "true" || response.containsKey("version")
+        ServerInfo(
+            healthy = response["healthy"]?.jsonPrimitive?.content == "true",
+            version = response["version"]?.jsonPrimitive?.content,
+        )
     }
+
+    suspend fun health(): Boolean = serverInfo().healthy
 
     /**
      * Create a session in the active CodeAssist project. OpenCode's server API scopes the request
@@ -101,7 +109,14 @@ internal class OpenCodeClient(
             }
             if (!agent.isNullOrBlank()) put("agent", agent)
         }
-        val latest = request("POST", "/session/${encodePathSegment(session.id)}/message", body)
+        val sessionPath = "/session/${encodePathSegment(session.id)}"
+        // Probe compatible message routes instead of pinning behavior to a release number.
+        val latest = try {
+            request("POST", "$sessionPath/message", body)
+        } catch (missing: IOException) {
+            if (!missing.message.orEmpty().contains("HTTP 404")) throw missing
+            request("POST", "$sessionPath/prompt", body)
+        }
         val parts = latest["parts"]?.jsonArray.orEmpty()
         val answer = parts.mapNotNull { part ->
             val obj = part.jsonObject
