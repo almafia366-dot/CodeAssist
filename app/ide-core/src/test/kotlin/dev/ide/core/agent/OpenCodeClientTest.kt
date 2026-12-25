@@ -1,0 +1,75 @@
+package dev.ide.core.agent
+
+import java.net.ServerSocket
+import java.nio.charset.StandardCharsets
+import kotlin.concurrent.thread
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class OpenCodeClientTest {
+
+    @Test
+    fun createSessionScopesRequestToEncodedProjectDirectory() {
+        val directory = "/storage/projects/My App #1/源码"
+        val path = OpenCodeClient.sessionCreatePath(directory)
+
+        assertTrue(path.startsWith("/session?directory="))
+        assertTrue(path.contains("My+App+%231"))
+        assertTrue(path.contains("%E6%BA%90%E7%A0%81"))
+        assertFalse(path.contains("#1"))
+    }
+
+    @Test
+    fun healthReadsOpenCodeHealthResponse() = runBlocking {
+        withServer("""{"healthy":true,"version":"1.18.31"}""") { baseUrl, requestLine ->
+            assertTrue(OpenCodeClient(baseUrl).health())
+            assertEquals("GET /global/health HTTP/1.1", requestLine())
+        }
+    }
+
+    @Test
+    fun createSessionPostsDirectoryAndReadsSessionId() = runBlocking {
+        withServer("""{"id":"ses_test_123"}""") { baseUrl, requestLine ->
+            val project = java.nio.file.Paths.get("/tmp/CodeAssist Demo")
+            val session = OpenCodeClient(baseUrl).createSession(project, "CodeAssist task")
+            assertEquals("ses_test_123", session.id)
+            assertEquals(project.toAbsolutePath().normalize().toString(), session.directory)
+            assertTrue(requestLine().startsWith("POST /session?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1"))
+        }
+    }
+
+    private suspend fun withServer(responseBody: String, block: suspend (String, () -> String) -> Unit) {
+        val server = ServerSocket(0)
+        @Volatile var capturedRequestLine = ""
+        val worker = thread(start = true, isDaemon = true) {
+            server.use { listener ->
+                listener.accept().use { socket ->
+                    socket.soTimeout = 5_000
+                    val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
+                    capturedRequestLine = input.readLine().orEmpty()
+                    var line = input.readLine()
+                    while (!line.isNullOrEmpty()) line = input.readLine()
+                    val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
+                    val output = socket.getOutputStream()
+                    output.write(
+                        ("HTTP/1.1 200 OK\\r\\n" +
+                            "Content-Type: application/json\\r\\n" +
+                            "Content-Length: ${bytes.size}\\r\\n" +
+                            "Connection: close\\r\\n\\r\\n").toByteArray(StandardCharsets.UTF_8),
+                    )
+                    output.write(bytes)
+                    output.flush()
+                }
+            }
+        }
+        try {
+            block("http://127.0.0.1:${server.localPort}") { capturedRequestLine }
+        } finally {
+            worker.join(5_000)
+            server.close()
+        }
+    }
+}
