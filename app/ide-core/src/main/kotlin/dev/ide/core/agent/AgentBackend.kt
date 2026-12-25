@@ -807,9 +807,12 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             apiKey = pref("gatewayKey").orEmpty(),
             backupKeys = backupKeys(GATEWAY),
         )
-        val configured = cfg.ready
+        val openCodeProvider = UiAgentProvider(
+            OPENCODE, "OpenCode", _models.value, pref("model.$OPENCODE").orEmpty(),
+        )
+        val configured = if (cfg.selectedId == OPENCODE) true else cfg.ready
         return UiAgentConfig(
-            providers = builtins + gateway,
+            providers = builtins + gateway + openCodeProvider,
             selectedProvider = cfg.selectedId,
             model = cfg.model,
             configured = configured,
@@ -1024,6 +1027,20 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
 
     override fun refreshModels() {
+        if (selectedProviderId() == OPENCODE) {
+            scope.launch {
+                val fetched = runCatching { openCode.models() }.getOrElse {
+                    _models.value = emptyList()
+                    appendError("Could not read models from OpenCode: ${it.message ?: "connection failed"}")
+                    return@launch
+                }
+                _models.value = fetched.map { UiAgentModel(it.id, it.name) }
+                if (pref("model.$OPENCODE").isNullOrBlank()) {
+                    fetched.firstOrNull()?.let { setModel(it.id) }
+                }
+            }
+            return
+        }
         val cfg = resolveConfig()
         val provider = registry.provider(cfg.clientProviderId) ?: return
         val key = cfg.keys.firstOrNull().orEmpty()
@@ -1192,6 +1209,10 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     override fun send(text: String) {
         if (text.isBlank() || _chatState.value.busy) return
+        if (selectedProviderId() == OPENCODE) {
+            sendOpenCode(text)
+            return
+        }
         val activeLoop = ensureLoop() ?: return
         val attachments = _chatState.value.pendingAttachments
         val sessionId = _chatState.value.sessionId ?: UUID.randomUUID().toString()
@@ -1213,6 +1234,70 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         runLoop(assistantId, userId) { sink ->
             val (prompt, images) = buildPrompt(text, attachments, notes)
             activeLoop.send(prompt, sink, images)
+        }
+    }
+
+    /**
+     * OpenCode is a full coding agent, not an LLM provider: its own server owns tools, approvals and model runtime.
+     * Keep its session id in the chat state and send directly to the server instead of routing through AgentLoop.
+     */
+    private fun sendOpenCode(text: String) {
+        val root = ctx.servicesOrNull?.workspaceRoot
+        if (root == null) {
+            appendError("Open a project before using OpenCode.")
+            return
+        }
+        val attachments = _chatState.value.pendingAttachments
+        if (attachments.isNotEmpty()) {
+            appendError("OpenCode text turns are enabled first; remove pending attachments and send the message again.")
+            return
+        }
+        val model = pref("model.$OPENCODE").orEmpty()
+        val selected = model.split("/", limit = 2)
+        if (selected.size != 2 || selected.any { it.isBlank() }) {
+            appendError("Choose an OpenCode model first. Open the provider settings and fetch its models.")
+            return
+        }
+        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }?.removePrefix("opencode:")
+        val userId = msgIds.incrementAndGet()
+        val assistantId = msgIds.incrementAndGet()
+        _chatState.update { state ->
+            state.copy(
+                messages = state.messages +
+                    UiAgentMessage(userId, UiAgentRole.USER, text) +
+                    UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
+                busy = true,
+                sessionId = state.sessionId ?: "opencode:pending",
+            )
+        }
+        job = scope.launch {
+            try {
+                val client = openCode
+                val session = if (existingId != null && existingId != "pending") {
+                    OpenCodeClient.Session(existingId, root.toAbsolutePath().normalize().toString())
+                } else {
+                    client.createSession(root, "CodeAssist")
+                }
+                _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
+                val reply = client.prompt(session, text, selected[0], selected[1])
+                mutateAssistant(assistantId) {
+                    it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
+                }
+                finishStreaming()
+            } catch (e: CancellationException) {
+                finishStreaming()
+                throw e
+            } catch (e: Exception) {
+                mutateAssistant(assistantId) {
+                    it.copy(
+                        text = e.message ?: "OpenCode request failed.",
+                        isError = true,
+                        canRetry = true,
+                        streaming = false,
+                    )
+                }
+                finishStreaming()
+            }
         }
     }
 
