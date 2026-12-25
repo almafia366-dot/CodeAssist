@@ -12,6 +12,12 @@ import kotlinx.coroutines.runBlocking
 
 class OpenCodeClientTest {
     @Test
+    fun defaultEndpointUsesTheEstablishedLocalOpenCodePort() {
+        assertEquals("http://127.0.0.1:4097", OpenCodeClient.DEFAULT_BASE_URL)
+        assertEquals("http://127.0.0.1:4098", OpenCodeClient.LEGACY_DEFAULT_BASE_URL)
+    }
+
+    @Test
     fun sessionPathsUseCurrentApiAndEncodeDirectory() {
         val directory = "/storage/projects/My App #1/源码"
         val path = OpenCodeClient.sessionCreatePath(directory)
