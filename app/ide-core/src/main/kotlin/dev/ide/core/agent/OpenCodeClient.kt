@@ -126,6 +126,9 @@ internal class OpenCodeClient(
                 })
             })
         }
+        if (!agent.isNullOrBlank()) {
+            request("POST", sessionPath(session, "agent"), buildJsonObject { put("agent", agent) })
+        }
         val body = buildJsonObject { put("text", text) }
         request("POST", sessionPath(session, "prompt"), body)
         request("POST", "/api/experimental/session/" + encodePathSegment(session.id) + "/wait")
