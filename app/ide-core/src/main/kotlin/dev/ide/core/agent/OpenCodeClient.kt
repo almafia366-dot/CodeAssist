@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -110,20 +111,31 @@ internal class OpenCodeClient(
         }
         request("POST", sessionPath(session, "prompt"), body)
         request("POST", "/api/experimental/session/" + encodePathSegment(session.id) + "/wait" + directoryQuery(session.directory))
-        val latest = request("GET", sessionPath(session, "message") + if (session.directory.isBlank()) "?limit=20&order=desc" else "&limit=20&order=desc")
-        val messages = latest["items"]?.jsonArray ?: latest["messages"]?.jsonArray
-        val answer = messages.orEmpty().asSequence()
+        val latestElement = requestElement(
+            "GET",
+            sessionPath(session, "message") + if (session.directory.isBlank()) "?limit=20&order=desc" else "&limit=20&order=desc",
+        )
+        val messages = when (latestElement) {
+            is JsonArray -> latestElement
+            is JsonObject -> latestElement["items"]?.jsonArray ?: latestElement["messages"]?.jsonArray ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+        val assistant = messages.asSequence()
             .map { it.jsonObject }
             .firstOrNull { it["info"]?.jsonObject?.get("role")?.jsonPrimitive?.content == "assistant" }
-            ?.get("parts")?.jsonArray.orEmpty()
+        val answer = assistant?.get("parts")?.jsonArray.orEmpty()
             .mapNotNull { part ->
                 val obj = part.jsonObject
                 if (obj["type"]?.jsonPrimitive?.content == "text") obj["text"]?.jsonPrimitive?.content else null
             }.joinToString("")
-        Reply(answer, latest)
+        val raw = latestElement as? JsonObject ?: JsonObject(mapOf("messages" to messages))
+        Reply(answer, raw)
     }
 
-    private fun request(method: String, path: String, body: JsonObject? = null): JsonObject {
+    private fun request(method: String, path: String, body: JsonObject? = null): JsonObject =
+        requestElement(method, path, body).jsonObject
+
+    private fun requestElement(method: String, path: String, body: JsonObject? = null): JsonElement {
         val endpoint = baseUrl.trimEnd('/') + path
         val connection = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -144,7 +156,7 @@ internal class OpenCodeClient(
             val payload = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) throw IOException("OpenCode HTTP $status: ${payload.take(500)}")
             if (payload.isBlank()) return JsonObject(emptyMap())
-            return Json.parseToJsonElement(payload).jsonObject
+            return Json.parseToJsonElement(payload)
         } finally {
             connection.disconnect()
         }
