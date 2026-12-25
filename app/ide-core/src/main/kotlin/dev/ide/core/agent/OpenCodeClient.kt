@@ -81,7 +81,7 @@ internal class OpenCodeClient(
     }
 
     suspend fun abort(session: Session) = withContext(Dispatchers.IO) {
-        request("POST", "/session/${encodePathSegment(session.id)}/abort")
+        request("POST", sessionPath(session, "abort"))
     }
 
     /**
@@ -109,14 +109,9 @@ internal class OpenCodeClient(
             }
             if (!agent.isNullOrBlank()) put("agent", agent)
         }
-        val sessionPath = "/session/${encodePathSegment(session.id)}"
-        // Probe compatible message routes instead of pinning behavior to a release number.
-        val latest = try {
-            request("POST", "$sessionPath/message", body)
-        } catch (missing: IOException) {
-            if (!missing.message.orEmpty().contains("HTTP 404")) throw missing
-            request("POST", "$sessionPath/prompt", body)
-        }
+        // The server API routes project-scoped requests by the directory query parameter.
+        // Keep every operation on this session bound to the workspace used at creation time.
+        val latest = request("POST", sessionPath(session, "message"), body)
         val parts = latest["parts"]?.jsonArray.orEmpty()
         val answer = parts.mapNotNull { part ->
             val obj = part.jsonObject
@@ -161,8 +156,17 @@ internal class OpenCodeClient(
 
         internal fun sessionCreatePath(directory: String): String {
             require(directory.isNotBlank()) { "Project directory cannot be blank." }
-            return "/session?directory=" + URLEncoder.encode(directory, StandardCharsets.UTF_8.name())
+            return "/session?directory=" + encodeQueryValue(directory)
         }
+
+        private fun sessionPath(session: Session, operation: String): String {
+            require(session.directory.isNotBlank()) { "Session project directory cannot be blank." }
+            return "/session/${encodePathSegment(session.id)}/$operation?directory=" +
+                encodeQueryValue(session.directory)
+        }
+
+        private fun encodeQueryValue(value: String): String =
+            URLEncoder.encode(value, StandardCharsets.UTF_8.name())
 
         private fun encodePathSegment(value: String): String =
             URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
