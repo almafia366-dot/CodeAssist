@@ -66,6 +66,27 @@ class OpenCodeClientTest {
     }
 
     @Test
+    fun modelsReadsCurrentModelEndpointAndFiltersDisabledModels() = runBlocking {
+        withServer(listOf(
+            """{"location":{"directory":"/tmp"},"data":[
+                {"id":"gpt-4o","modelID":"gpt-4o","providerID":"openai","name":"GPT-4o","enabled":true},
+                {"id":"big-pickle","modelID":"big-pickle","providerID":"opencode","name":"Big Pickle","enabled":true},
+                {"id":"hidden-model","modelID":"hidden-model","providerID":"openai","name":"Hidden","enabled":false}
+            ]}""",
+        )) { baseUrl, requests ->
+            val models = OpenCodeClient(baseUrl).models()
+            assertEquals(
+                listOf(
+                    OpenCodeClient.ModelChoice("opencode/big-pickle", "opencode · Big Pickle"),
+                    OpenCodeClient.ModelChoice("openai/gpt-4o", "openai · GPT-4o"),
+                ),
+                models,
+            )
+            assertEquals("GET /api/model HTTP/1.1", requests.single())
+        }
+    }
+
+    @Test
     fun abortUsesInterruptRoute() = runBlocking {
         val session = OpenCodeClient.Session("ses_test_123")
         withServer(listOf("")) { baseUrl, requests ->
