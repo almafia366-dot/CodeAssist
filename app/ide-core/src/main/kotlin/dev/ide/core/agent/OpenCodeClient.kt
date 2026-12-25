@@ -190,7 +190,8 @@ internal class OpenCodeClient(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "http://127.0.0.1:4098"
+        const val DEFAULT_BASE_URL = "http://127.0.0.1:4097"
+        const val LEGACY_DEFAULT_BASE_URL = "http://127.0.0.1:4098"
 
         internal fun sessionCreatePath(directory: String): String =
             "/api/session" + if (directory.isBlank()) "" else "?location%5Bdirectory%5D=" + encodeQueryValue(directory)

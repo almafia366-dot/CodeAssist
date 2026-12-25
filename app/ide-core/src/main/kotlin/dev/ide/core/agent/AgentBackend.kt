@@ -97,7 +97,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     private val transport = OkHttpLlmTransport()
     private val openCode: OpenCodeClient
-        get() = OpenCodeClient(pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL)
+        get() = OpenCodeClient(openCodeServerUrl())
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
      * ports; absent on desktop builds without Supabase and in tests, where the provider list is BYO-key only.
@@ -823,8 +823,16 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         )
     }
 
-    override fun openCodeServerUrl(): String =
-        pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL
+    override fun openCodeServerUrl(): String {
+        val saved = pref("openCodeServerUrl")
+        // 4098 was the previous in-app default. Move that stale default to the
+        // established AndiCode/OpenCode endpoint, while preserving any custom URL.
+        if (saved == OpenCodeClient.LEGACY_DEFAULT_BASE_URL) {
+            ctx.manager?.setPreference("settings.$AI_PAGE.openCodeServerUrl", OpenCodeClient.DEFAULT_BASE_URL)
+            return OpenCodeClient.DEFAULT_BASE_URL
+        }
+        return saved ?: OpenCodeClient.DEFAULT_BASE_URL
+    }
 
     override fun setOpenCodeServerUrl(url: String) {
         val normalized = url.trim().trimEnd('/')
