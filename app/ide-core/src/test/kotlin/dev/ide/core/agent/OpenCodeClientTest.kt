@@ -15,13 +15,13 @@ class OpenCodeClientTest {
     fun sessionPathsUseCurrentApiAndEncodeDirectory() {
         val directory = "/storage/projects/My App #1/源码"
         val path = OpenCodeClient.sessionCreatePath(directory)
-        assertTrue(path.startsWith("/api/session?directory="))
+        assertTrue(path.startsWith("/api/session?location%5Bdirectory%5D="))
         assertTrue(path.contains("My+App+%231"))
         assertTrue(path.contains("%E6%BA%90%E7%A0%81"))
         assertFalse(path.contains("#1"))
 
         val sessionPath = OpenCodeClient.sessionPath(OpenCodeClient.Session("ses id", directory), "message")
-        assertTrue(sessionPath.startsWith("/api/session/ses%20id/message?directory="))
+        assertEquals("/api/session/ses%20id/message", sessionPath)
     }
 
     @Test
@@ -45,7 +45,7 @@ class OpenCodeClientTest {
             val session = OpenCodeClient(baseUrl).createSession(project, "CodeAssist task")
             assertEquals("ses_test_123", session.id)
             assertEquals(project.toAbsolutePath().normalize().toString(), session.directory)
-            assertTrue(requests.single().startsWith("POST /api/session?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1"))
+            assertTrue(requests.single().startsWith("POST /api/session?location%5Bdirectory%5D=%2Ftmp%2FCodeAssist+Demo HTTP/1.1"))
         }
     }
 
