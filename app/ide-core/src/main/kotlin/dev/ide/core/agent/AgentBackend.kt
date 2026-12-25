@@ -1127,6 +1127,20 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     override fun stop() {
         job?.cancel()
+        if (selectedProviderId() == OPENCODE) {
+            val root = ctx.servicesOrNull?.workspaceRoot
+            val sessionId = _chatState.value.sessionId
+                ?.takeIf { it.startsWith("opencode:") }
+                ?.removePrefix("opencode:")
+                ?.takeIf { it.isNotBlank() && it != "pending" }
+            if (root != null && sessionId != null) {
+                scope.launch {
+                    runCatching {
+                        openCode.abort(OpenCodeClient.Session(sessionId, root.toAbsolutePath().normalize().toString()))
+                    }
+                }
+            }
+        }
         pendingPermission?.complete(false)
         finishStreaming()
     }
@@ -1902,6 +1916,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         const val AI_PAGE = "ai"
         const val MODE_PREF = "agent.permissionMode"
         const val GATEWAY = "gateway"
+        /** OpenCode owns its own agent runtime and is intentionally not an LLM provider. */
+        const val OPENCODE = "opencode"
         /** CodeAssist Free AI ([CodeAssistFreeProvider]). */
         const val FREE_AI = CodeAssistFreeProvider.ID
 
