@@ -53,15 +53,17 @@ class OpenCodeClientTest {
     fun promptQueuesWaitsAndReadsAssistantReply() = runBlocking {
         val session = OpenCodeClient.Session("ses_test_123")
         withServer(listOf(
+            "",
             "{}",
             "",
-            """{"items":[{"info":{"role":"assistant"},"parts":[{"type":"text","text":"OpenCode reply"}]}]}""",
+            """{"data":[{"id":"msg_asst","time":{"created":1},"type":"assistant","agent":"build","model":{"id":"gpt-test","providerID":"openai"},"content":[{"type":"text","text":"OpenCode reply"}]}],"cursor":{"previous":null,"next":null}}""",
         )) { baseUrl, requests ->
             val reply = OpenCodeClient(baseUrl).prompt(session, "Inspect this project", "openai", "gpt-test")
             assertEquals("OpenCode reply", reply.text)
-            assertEquals("POST /api/session/ses_test_123/prompt HTTP/1.1", requests[0])
-            assertEquals("POST /api/experimental/session/ses_test_123/wait HTTP/1.1", requests[1])
-            assertEquals("GET /api/session/ses_test_123/message?limit=20&order=desc HTTP/1.1", requests[2])
+            assertEquals("POST /api/session/ses_test_123/model HTTP/1.1", requests[0])
+            assertEquals("POST /api/session/ses_test_123/prompt HTTP/1.1", requests[1])
+            assertEquals("POST /api/experimental/session/ses_test_123/wait HTTP/1.1", requests[2])
+            assertEquals("GET /api/session/ses_test_123/message?limit=20&order=desc HTTP/1.1", requests[3])
         }
     }
 
