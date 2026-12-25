@@ -54,20 +54,42 @@ internal class OpenCodeClient(
     suspend fun health(): Boolean = serverInfo().healthy
 
     suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
-        val response = request("GET", "/api/provider")
-        val providers = response["all"]?.jsonArray ?: response["providers"]?.jsonArray
-        providers.orEmpty().flatMap { providerValue ->
-            val provider = providerValue.jsonObject
-            val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
-            val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
-            val modelMap = provider["models"]?.jsonObject ?: return@flatMap emptyList()
-            modelMap.entries.mapNotNull { (modelId, modelValue) ->
+        val response = try {
+            request("GET", "/api/model")
+        } catch (error: IOException) {
+            // Older OpenCode servers exposed the provider/model map at /provider.
+            // Keep that compatibility path, but use the current typed model endpoint first.
+            if (!error.message.orEmpty().contains("HTTP 404")) throw error
+            request("GET", "/provider")
+        }
+
+        val modelData = response["data"]?.jsonArray
+        if (modelData != null) {
+            modelData.mapNotNull { modelValue ->
                 val model = modelValue.jsonObject
-                if (model["disabled"]?.jsonPrimitive?.content == "true") return@mapNotNull null
+                val providerId = model["providerID"]?.jsonPrimitive?.content
+                    ?: return@mapNotNull null
+                val modelId = model["id"]?.jsonPrimitive?.content
+                    ?: return@mapNotNull null
+                if (model["enabled"]?.jsonPrimitive?.content == "false") return@mapNotNull null
                 val modelName = model["name"]?.jsonPrimitive?.content ?: modelId
-                ModelChoice("$providerId/$modelId", "$providerName · $modelName")
-            }
-        }.sortedBy { it.name.lowercase() }
+                ModelChoice("$providerId/$modelId", "$providerId · $modelName")
+            }.sortedBy { it.name.lowercase() }
+        } else {
+            val providers = response["all"]?.jsonArray ?: response["providers"]?.jsonArray
+            providers.orEmpty().flatMap { providerValue ->
+                val provider = providerValue.jsonObject
+                val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
+                val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
+                val modelMap = provider["models"]?.jsonObject ?: return@flatMap emptyList()
+                modelMap.entries.mapNotNull { (modelId, modelValue) ->
+                    val model = modelValue.jsonObject
+                    if (model["disabled"]?.jsonPrimitive?.content == "true") return@mapNotNull null
+                    val modelName = model["name"]?.jsonPrimitive?.content ?: modelId
+                    ModelChoice("$providerId/$modelId", "$providerName · $modelName")
+                }
+            }.sortedBy { it.name.lowercase() }
+        }
     }
 
     suspend fun createSession(directory: Path? = null, title: String? = null): Session = withContext(Dispatchers.IO) {
