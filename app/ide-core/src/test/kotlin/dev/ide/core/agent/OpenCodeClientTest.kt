@@ -2,6 +2,7 @@ package dev.ide.core.agent
 
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,13 +44,13 @@ class OpenCodeClientTest {
 
     private suspend fun withServer(responseBody: String, block: suspend (String, () -> String) -> Unit) {
         val server = ServerSocket(0)
-        @Volatile var capturedRequestLine = ""
+        val capturedRequestLine = AtomicReference("")
         val worker = thread(start = true, isDaemon = true) {
             server.use { listener ->
                 listener.accept().use { socket ->
                     socket.soTimeout = 5_000
                     val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
-                    capturedRequestLine = input.readLine().orEmpty()
+                    capturedRequestLine.set(input.readLine().orEmpty())
                     var line = input.readLine()
                     while (!line.isNullOrEmpty()) line = input.readLine()
                     val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
@@ -66,7 +67,7 @@ class OpenCodeClientTest {
             }
         }
         try {
-            block("http://127.0.0.1:${server.localPort}") { capturedRequestLine }
+            block("http://127.0.0.1:${server.localPort}") { capturedRequestLine.get() }
         } finally {
             worker.join(5_000)
             server.close()
