@@ -351,6 +351,19 @@ private fun ProviderCard(
                     )
                 }
             }
+            if (isOpenCode) {
+                PlainField(opUrl, "OpenCode server URL") { opUrl = oneLine(it); opConnected = null; onSetOpenCodeUrl(opUrl) }
+                Text(if (opChecking) "Checking…" else "Test connection", color = scheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable(enabled = !opChecking) {
+                    onSetOpenCodeUrl(opUrl)
+                    opChecking = true
+                    cardScope.launch { opConnected = runCatching { onCheckOpenCode() }.getOrDefault(false); opChecking = false }
+                }.padding(6.dp))
+                if (opConnected == true) Text("OpenCode connected.", color = scheme.tertiary)
+                if (opConnected == false) Text("OpenCode connection failed.", color = scheme.error)
+                PlainField(provider.defaultModel, "Model ID (provider/model)") { onSetOpenCodeModel(it) }
+                Text("Fetch models", color = scheme.primary, modifier = Modifier.clickable { onRefreshOpenCodeModels() }.padding(6.dp))
+                provider.models.forEach { modelChoice -> Text(modelChoice.id + " · " + modelChoice.displayName, modifier = Modifier.fillMaxWidth().clickable { onSetOpenCodeModel(modelChoice.id) }.padding(4.dp)) }
+            }
             if (isGateway) {
                 // A single-line field shows only the first line of a multi-line paste, so a pasted "URL + key" block
                 // looked like a clean URL while the rest still went into requests. Flatten it so all of it is visible.
