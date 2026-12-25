@@ -119,6 +119,7 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
     var cfg by remember { mutableStateOf(backend.agent.config()) }
     val signIn by backend.agent.openRouterSignIn.collectAsState()
     val freeAi by backend.agent.freeAi.collectAsState()
+    val liveModels by backend.agent.models.collectAsState()
     // The sign-in saved a key and switched provider/model behind this page's back; re-read it.
     LaunchedEffect(signIn) { if (signIn is UiOpenRouterSignIn.Connected) cfg = backend.agent.config() }
     LaunchedEffect(freeAi.signedIn) { cfg = backend.agent.config() }
@@ -152,7 +153,7 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                     Text(stringResource(Res.string.chat_providers_subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     cfg.providers.filter { it.id != FREE_AI_PROVIDER }.forEach { provider ->
                         ProviderCard(
-                            provider = provider,
+                            provider = if (provider.id == "opencode") provider.copy(models = liveModels) else provider,
                             selected = provider.id == cfg.selectedProvider,
                             expanded = expanded == provider.id,
                             onToggle = { expanded = if (expanded == provider.id) null else provider.id },
