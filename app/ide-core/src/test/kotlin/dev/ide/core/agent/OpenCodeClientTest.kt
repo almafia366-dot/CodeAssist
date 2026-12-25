@@ -42,6 +42,29 @@ class OpenCodeClientTest {
         }
     }
 
+    @Test
+    fun promptAndAbortRemainScopedToTheSessionProject() = runBlocking {
+        val project = java.nio.file.Paths.get("/tmp/CodeAssist Demo")
+        val session = OpenCodeClient.Session("ses_test_123", project.toAbsolutePath().normalize().toString())
+
+        withServer("""{"parts":[{"type":"text","text":"OpenCode reply"}]}""") { baseUrl, requestLine ->
+            val reply = OpenCodeClient(baseUrl).prompt(session, "Inspect this project")
+            assertEquals("OpenCode reply", reply.text)
+            assertEquals(
+                "POST /session/ses_test_123/message?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1",
+                requestLine(),
+            )
+        }
+
+        withServer("{}") { baseUrl, requestLine ->
+            OpenCodeClient(baseUrl).abort(session)
+            assertEquals(
+                "POST /session/ses_test_123/abort?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1",
+                requestLine(),
+            )
+        }
+    }
+
     private suspend fun withServer(responseBody: String, block: suspend (String, () -> String) -> Unit) {
         val server = ServerSocket(0)
         val capturedRequestLine = AtomicReference("")
