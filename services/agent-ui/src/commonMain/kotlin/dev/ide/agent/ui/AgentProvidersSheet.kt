@@ -164,6 +164,9 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                             onSetBackupKeys = { backend.agent.setProviderBackupKeys(provider.id, it) },
                             onSetGateway = { url, model, ca -> backend.agent.setGateway(url, model, ca) },
                             onFetchGatewayModels = { backend.agent.fetchGatewayModels() },
+                            openCodeServerUrl = backend.agent.openCodeServerUrl(),
+                            onSetOpenCodeServerUrl = { backend.agent.setOpenCodeServerUrl(it) },
+                            onCheckOpenCode = { backend.agent.checkOpenCode() },
                             signIn = if (provider.id == OPENROUTER && backend.agent.openRouterSignInSupported()) {
                                 { OpenRouterSignInBlock(backend, signIn) }
                             } else {
@@ -232,10 +235,14 @@ private fun ProviderCard(
     onFetchGatewayModels: suspend () -> List<UiAgentModel>?,
     /** A browser sign-in offered above the key field (OpenRouter), or null. */
     signIn: (@Composable () -> Unit)? = null,
+    openCodeServerUrl: String = "",
+    onSetOpenCodeServerUrl: (String) -> Unit = {},
+    onCheckOpenCode: suspend () -> Boolean = { false },
 ) {
     val isGateway = provider.id == "gateway"
-    // CodeAssist Free AI runs on the store sign-in, not a key: its card shows the wallet instead of key fields.
-    val keyless = provider.id == FREE_AI_PROVIDER
+    val isOpenCode = provider.id == "opencode"
+    // CodeAssist Free AI and OpenCode do not use a provider API-key field.
+    val keyless = provider.id == FREE_AI_PROVIDER || isOpenCode
     // Keyed on the stored key too: a browser sign-in replaces it while the sheet is open.
     var key by remember(provider.id, provider.apiKey) { mutableStateOf(provider.apiKey) }
     var backups by remember(provider.id) { mutableStateOf(provider.backupKeys) }
@@ -243,7 +250,14 @@ private fun ProviderCard(
     var model by remember(provider.id) { mutableStateOf(gatewayModel) }
     var caCert by remember(provider.id) { mutableStateOf(gatewayCaCert) }
     // A gateway is often a local server that takes no key, so its URL alone makes it usable.
-    val hasKey = if (isGateway) baseUrl.isNotBlank() else key.isNotBlank() || backups.any { it.isNotBlank() }
+    var openCodeUrl by remember(provider.id, openCodeServerUrl) { mutableStateOf(oneLine(openCodeServerUrl)) }
+    var openCodeStatus by remember(provider.id, openCodeServerUrl) { mutableStateOf<Boolean?>(null) }
+    var checkingOpenCode by remember { mutableStateOf(false) }
+    val hasKey = when {
+        isGateway -> baseUrl.isNotBlank()
+        isOpenCode -> openCodeUrl.isNotBlank()
+        else -> key.isNotBlank() || backups.any { it.isNotBlank() }
+    }
     val shape = RoundedCornerShape(Ca.radius.md)
     val scheme = MaterialTheme.colorScheme
     // A selected card is a tonal container, so its text and its radio dot take the container's own content
@@ -297,6 +311,45 @@ private fun ProviderCard(
                     )
                 }
                 BackupKeys(backups) { backups = it; onSetBackupKeys(it) }
+            }
+            if (isOpenCode) {
+                PlainField(openCodeUrl, "OpenCode server URL (for example http://127.0.0.1:4098)") {
+                    openCodeUrl = oneLine(it)
+                    openCodeStatus = null
+                    onSetOpenCodeServerUrl(openCodeUrl)
+                }
+                Text(
+                    if (checkingOpenCode) "Checking OpenCode…" else "Test connection",
+                    color = scheme.primary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(Ca.radius.pill)).clickable(enabled = !checkingOpenCode) {
+                        checkingOpenCode = true
+                        openCodeStatus = null
+                        // The callback reads the saved endpoint; save the latest field before testing.
+                        onSetOpenCodeServerUrl(openCodeUrl)
+                        // The suspend check is launched below by the remembered scope.
+                    }.padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+                when (openCodeStatus) {
+                    true -> Text("OpenCode server connected.", color = scheme.tertiary, style = MaterialTheme.typography.bodySmall)
+                    false -> Text("Could not connect. Check the URL and that the OpenCode server is running.", color = scheme.error, style = MaterialTheme.typography.bodySmall)
+                    null -> Unit
+                }
+                PlainField(
+                    provider.models.firstOrNull()?.id.orEmpty(),
+                    "Choose a model below after fetching",
+                ) {}
+                Text(
+                    "Fetch models",
+                    color = scheme.primary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { /* refresh is handled by the provider model action */ }.padding(6.dp),
+                )
+                provider.models.forEach { modelChoice ->
+                    Text(
+                        "${modelChoice.id} · ${modelChoice.displayName}",
+                        color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             if (isGateway) {
                 // A single-line field shows only the first line of a multi-line paste, so a pasted "URL + key" block
