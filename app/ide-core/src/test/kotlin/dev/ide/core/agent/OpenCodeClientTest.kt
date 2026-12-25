@@ -56,10 +56,10 @@ class OpenCodeClientTest {
                     val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
                     val output = socket.getOutputStream()
                     output.write(
-                        ("HTTP/1.1 200 OK\\r\\n" +
-                            "Content-Type: application/json\\r\\n" +
-                            "Content-Length: ${bytes.size}\\r\\n" +
-                            "Connection: close\\r\\n\\r\\n").toByteArray(StandardCharsets.UTF_8),
+                        ("HTTP/1.1 200 OK\r\n" +
+                            "Content-Type: application/json\r\n" +
+                            "Content-Length: ${bytes.size}\r\n" +
+                            "Connection: close\r\n\r\n").toByteArray(StandardCharsets.UTF_8),
                     )
                     output.write(bytes)
                     output.flush()
