@@ -77,8 +77,8 @@ class OpenCodeClientTest {
             val models = OpenCodeClient(baseUrl).models()
             assertEquals(
                 listOf(
-                    OpenCodeClient.ModelChoice("opencode/big-pickle", "opencode · Big Pickle"),
                     OpenCodeClient.ModelChoice("openai/gpt-4o", "openai · GPT-4o"),
+                    OpenCodeClient.ModelChoice("opencode/big-pickle", "opencode · Big Pickle"),
                 ),
                 models,
             )
