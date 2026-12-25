@@ -167,6 +167,8 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                             openCodeServerUrl = backend.agent.openCodeServerUrl(),
                             onSetOpenCodeServerUrl = { backend.agent.setOpenCodeServerUrl(it) },
                             onCheckOpenCode = { backend.agent.checkOpenCode() },
+                            onRefreshOpenCodeModels = { backend.agent.refreshModels() },
+                            onSetOpenCodeModel = { backend.agent.setModel(it) },
                             signIn = if (provider.id == OPENROUTER && backend.agent.openRouterSignInSupported()) {
                                 { OpenRouterSignInBlock(backend, signIn) }
                             } else {
@@ -238,6 +240,8 @@ private fun ProviderCard(
     openCodeServerUrl: String = "",
     onSetOpenCodeServerUrl: (String) -> Unit = {},
     onCheckOpenCode: suspend () -> Boolean = { false },
+    onRefreshOpenCodeModels: () -> Unit = {},
+    onSetOpenCodeModel: (String) -> Unit = {},
 ) {
     val isGateway = provider.id == "gateway"
     val isOpenCode = provider.id == "opencode"
@@ -253,6 +257,7 @@ private fun ProviderCard(
     var openCodeUrl by remember(provider.id, openCodeServerUrl) { mutableStateOf(oneLine(openCodeServerUrl)) }
     var openCodeStatus by remember(provider.id, openCodeServerUrl) { mutableStateOf<Boolean?>(null) }
     var checkingOpenCode by remember { mutableStateOf(false) }
+    val cardScope = rememberCoroutineScope()
     val hasKey = when {
         isGateway -> baseUrl.isNotBlank()
         isOpenCode -> openCodeUrl.isNotBlank()
@@ -313,56 +318,40 @@ private fun ProviderCard(
                 BackupKeys(backups) { backups = it; onSetBackupKeys(it) }
             }
             if (isOpenCode) {
-                PlainField(openCodeUrl, "OpenCode server URL (for example http://127.0.0.1:4098)") {
+                PlainField(openCodeUrl, "OpenCode server URL") {
                     openCodeUrl = oneLine(it)
                     openCodeStatus = null
                     onSetOpenCodeServerUrl(openCodeUrl)
                 }
                 Text(
-                    if (checkingOpenCode) "Checking OpenCode…" else "Test connection",
-                    color = scheme.primary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(Ca.radius.pill)).clickable(enabled = !checkingOpenCode) {
-                        checkingOpenCode = true
-                        openCodeStatus = null
-                        // The callback reads the saved endpoint; save the latest field before testing.
+                    if (checkingOpenCode) "Checking…" else "Test connection",
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable(enabled = !checkingOpenCode) {
                         onSetOpenCodeServerUrl(openCodeUrl)
-                        // The suspend check is launched below by the remembered scope.
-                    }.padding(horizontal = 6.dp, vertical = 4.dp),
+                        checkingOpenCode = true
+                        cardScope.launch {
+                            openCodeStatus = runCatching { onCheckOpenCode() }.getOrDefault(false)
+                            checkingOpenCode = false
+                        }
+                    }.padding(6.dp),
                 )
-                when (openCodeStatus) {
-                    true -> Text("OpenCode server connected.", color = scheme.tertiary, style = MaterialTheme.typography.bodySmall)
-                    false -> Text("Could not connect. Check the URL and that the OpenCode server is running.", color = scheme.error, style = MaterialTheme.typography.bodySmall)
-                    null -> Unit
-                }
-                PlainField(
-                    provider.models.firstOrNull()?.id.orEmpty(),
-                    "Choose a model below after fetching",
-                ) {}
+                if (openCodeStatus == true) Text("OpenCode connected.", color = scheme.tertiary)
+                if (openCodeStatus == false) Text("OpenCode connection failed.", color = scheme.error)
+                PlainField(provider.defaultModel, "Model ID (provider/model)") { onSetOpenCodeModel(it) }
                 Text(
                     "Fetch models",
-                    color = scheme.primary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { /* refresh is handled by the provider model action */ }.padding(6.dp),
+                    color = scheme.primary,
+                    modifier = Modifier.clickable { onRefreshOpenCodeModels() }.padding(6.dp),
                 )
                 provider.models.forEach { modelChoice ->
                     Text(
-                        "${modelChoice.id} · ${modelChoice.displayName}",
-                        color = scheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
+                        modelChoice.id + " · " + modelChoice.displayName,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onSetOpenCodeModel(modelChoice.id) }
+                            .padding(4.dp),
                     )
                 }
-            }
-            if (isOpenCode) {
-                PlainField(opUrl, "OpenCode server URL") { opUrl = oneLine(it); opConnected = null; onSetOpenCodeUrl(opUrl) }
-                Text(if (opChecking) "Checking…" else "Test connection", color = scheme.primary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.clickable(enabled = !opChecking) {
-                    onSetOpenCodeUrl(opUrl)
-                    opChecking = true
-                    cardScope.launch { opConnected = runCatching { onCheckOpenCode() }.getOrDefault(false); opChecking = false }
-                }.padding(6.dp))
-                if (opConnected == true) Text("OpenCode connected.", color = scheme.tertiary)
-                if (opConnected == false) Text("OpenCode connection failed.", color = scheme.error)
-                PlainField(provider.defaultModel, "Model ID (provider/model)") { onSetOpenCodeModel(it) }
-                Text("Fetch models", color = scheme.primary, modifier = Modifier.clickable { onRefreshOpenCodeModels() }.padding(6.dp))
-                provider.models.forEach { modelChoice -> Text(modelChoice.id + " · " + modelChoice.displayName, modifier = Modifier.fillMaxWidth().clickable { onSetOpenCodeModel(modelChoice.id) }.padding(4.dp)) }
             }
             if (isGateway) {
                 // A single-line field shows only the first line of a multi-line paste, so a pasted "URL + key" block
