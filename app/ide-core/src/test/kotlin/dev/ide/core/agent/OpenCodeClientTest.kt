@@ -25,7 +25,7 @@ class OpenCodeClientTest {
 
     @Test
     fun healthReadsOpenCodeHealthResponse() = runBlocking {
-        withServer("""{"healthy":true,"version":"1.18.31"}""") { baseUrl, requestLine ->
+        withServer("""{"healthy":true,"version":"server-version-is-informational"}""") { baseUrl, requestLine ->
             assertTrue(OpenCodeClient(baseUrl).health())
             assertEquals("GET /global/health HTTP/1.1", requestLine())
         }
