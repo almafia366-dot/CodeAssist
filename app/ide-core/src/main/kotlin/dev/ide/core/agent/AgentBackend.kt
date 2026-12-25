@@ -1298,6 +1298,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
                 }
                 finishStreaming()
+                saveSession()
             } catch (e: CancellationException) {
                 finishStreaming()
                 throw e
@@ -1306,7 +1307,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     it.copy(
                         text = e.message ?: "OpenCode request failed.",
                         isError = true,
-                        canRetry = true,
+                        canRetry = false,
                         streaming = false,
                     )
                 }
@@ -1424,7 +1425,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (creatingApp) return
         val state = _chatState.value
         val id = state.sessionId ?: return
-        val history = loop?.snapshot() ?: return
+        val history = if (id.startsWith("opencode:")) emptyList() else loop?.snapshot() ?: return
         val root = ctx.servicesOrNull?.workspaceRoot ?: return
         val saved = runCatching { sessionStore.save(id, state.messages, history) }.getOrNull() ?: return
         runCatching { recentChatIndex.record(root, saved) }
