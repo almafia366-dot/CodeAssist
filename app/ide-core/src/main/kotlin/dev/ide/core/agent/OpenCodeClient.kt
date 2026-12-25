@@ -18,19 +18,20 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * HTTP client for an already-running OpenCode server (for example AndiCode's local server).
+ * HTTP bridge to an already-running OpenCode server.
  *
- * OpenCode owns its sessions, model selection, tools and permission flow. This client deliberately
- * stays outside AgentLoop and the OpenAI-compatible provider registry.
+ * Uses the current /api HTTP surface. The API root is deliberately configurable and no
+ * OpenCode release is pinned. An empty directory means "use the server's configured location".
  */
 internal class OpenCodeClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val connectTimeoutMs: Int = 5_000,
     private val readTimeoutMs: Int = 600_000,
 ) {
-    data class Session(val id: String, val directory: String)
+    data class Session(val id: String, val directory: String = "")
     data class Reply(val text: String, val raw: JsonObject)
     data class ModelChoice(val id: String, val name: String)
+    data class ServerInfo(val healthy: Boolean, val version: String? = null)
 
     init {
         require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
@@ -39,40 +40,37 @@ internal class OpenCodeClient(
         require(connectTimeoutMs > 0 && readTimeoutMs > 0) { "Timeouts must be positive." }
     }
 
-    suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
-        val response = request("GET", "/provider")
-        (response["all"]?.jsonArray ?: response["providers"]?.jsonArray).orEmpty().flatMap { providerValue ->
-            val provider = providerValue.jsonObject
-            val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
-            val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
-            val modelMap = provider["models"]?.jsonObject ?: return@flatMap emptyList()
-            modelMap.entries.map { (modelId, modelValue) ->
-                val modelName = modelValue.jsonObject["name"]?.jsonPrimitive?.content ?: modelId
-                ModelChoice("$providerId/$modelId", "$providerName · $modelName")
-            }
-        }.sortedBy { it.name.lowercase() }
-    }
-
-    /** Version is informational only: no release number is required or pinned by this client. */
-    data class ServerInfo(val healthy: Boolean, val version: String? = null)
-
     suspend fun serverInfo(): ServerInfo = withContext(Dispatchers.IO) {
-        val response = request("GET", "/global/health")
+        val response = request("GET", "/api/info")
         ServerInfo(
-            healthy = response["healthy"]?.jsonPrimitive?.content == "true",
+            healthy = response["healthy"]?.jsonPrimitive?.content == "true" ||
+                response["ready"]?.jsonPrimitive?.content == "true" ||
+                response.containsKey("version") || response.containsKey("server"),
             version = response["version"]?.jsonPrimitive?.content,
         )
     }
 
     suspend fun health(): Boolean = serverInfo().healthy
 
-    /**
-     * Create a session in the active CodeAssist project. OpenCode's server API scopes the request
-     * with the `directory` query parameter; omitting it would silently bind work to the server's
-     * process directory instead of the project currently open in the IDE.
-     */
-    suspend fun createSession(directory: Path, title: String? = null): Session = withContext(Dispatchers.IO) {
-        val absoluteDirectory = directory.toAbsolutePath().normalize().toString()
+    suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
+        val response = request("GET", "/api/provider")
+        val providers = response["all"]?.jsonArray ?: response["providers"]?.jsonArray
+        providers.orEmpty().flatMap { providerValue ->
+            val provider = providerValue.jsonObject
+            val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
+            val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
+            val modelMap = provider["models"]?.jsonObject ?: return@flatMap emptyList()
+            modelMap.entries.mapNotNull { (modelId, modelValue) ->
+                val model = modelValue.jsonObject
+                if (model["disabled"]?.jsonPrimitive?.content == "true") return@mapNotNull null
+                val modelName = model["name"]?.jsonPrimitive?.content ?: modelId
+                ModelChoice("$providerId/$modelId", "$providerName · $modelName")
+            }
+        }.sortedBy { it.name.lowercase() }
+    }
+
+    suspend fun createSession(directory: Path? = null, title: String? = null): Session = withContext(Dispatchers.IO) {
+        val absoluteDirectory = directory?.toAbsolutePath()?.normalize()?.toString().orEmpty()
         val body = buildJsonObject { title?.let { put("title", it) } }
         val response = request("POST", sessionCreatePath(absoluteDirectory), body)
         val id = response["id"]?.jsonPrimitive?.content
@@ -81,12 +79,13 @@ internal class OpenCodeClient(
     }
 
     suspend fun abort(session: Session) = withContext(Dispatchers.IO) {
-        request("POST", sessionPath(session, "abort"))
+        request("POST", sessionPath(session, "interrupt"))
     }
 
     /**
-     * Submit a text turn and wait for the complete assistant response. Streaming is a separate
-     * milestone; this synchronous endpoint keeps the initial bridge small and deterministic.
+     * Submit a message and wait for execution to finish. The current API separates queueing
+     * (/prompt) from completion (/experimental/.../wait); reading messages afterwards avoids
+     * treating the queue acknowledgement as the assistant's answer.
      */
     suspend fun prompt(
         session: Session,
@@ -109,16 +108,19 @@ internal class OpenCodeClient(
             }
             if (!agent.isNullOrBlank()) put("agent", agent)
         }
-        // The server API routes project-scoped requests by the directory query parameter.
-        // Keep every operation on this session bound to the workspace used at creation time.
-        val latest = request("POST", sessionPath(session, "message"), body)
-        val parts = latest["parts"]?.jsonArray.orEmpty()
-        val answer = parts.mapNotNull { part ->
-            val obj = part.jsonObject
-            if (obj["type"]?.jsonPrimitive?.content == "text") {
-                obj["text"]?.jsonPrimitive?.content
-            } else null
-        }.joinToString("")
+        val sessionPath = sessionPath(session, "")
+        request("POST", sessionPath + "/prompt", body)
+        request("POST", sessionPath + "/experimental-wait")
+        val latest = request("GET", sessionPath + "/message?limit=20&order=desc")
+        val messages = latest["items"]?.jsonArray ?: latest["messages"]?.jsonArray
+        val answer = messages.orEmpty().asSequence()
+            .map { it.jsonObject }
+            .firstOrNull { it["info"]?.jsonObject?.get("role")?.jsonPrimitive?.content == "assistant" }
+            ?.get("parts")?.jsonArray.orEmpty()
+            .mapNotNull { part ->
+                val obj = part.jsonObject
+                if (obj["type"]?.jsonPrimitive?.content == "text") obj["text"]?.jsonPrimitive?.content else null
+            }.joinToString("")
         Reply(answer, latest)
     }
 
@@ -141,9 +143,7 @@ internal class OpenCodeClient(
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val payload = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (status !in 200..299) {
-                throw IOException("OpenCode HTTP $status: ${payload.take(500)}")
-            }
+            if (status !in 200..299) throw IOException("OpenCode HTTP $status: ${payload.take(500)}")
             if (payload.isBlank()) return JsonObject(emptyMap())
             return Json.parseToJsonElement(payload).jsonObject
         } finally {
@@ -154,15 +154,13 @@ internal class OpenCodeClient(
     companion object {
         const val DEFAULT_BASE_URL = "http://127.0.0.1:4098"
 
-        internal fun sessionCreatePath(directory: String): String {
-            require(directory.isNotBlank()) { "Project directory cannot be blank." }
-            return "/session?directory=" + encodeQueryValue(directory)
-        }
+        internal fun sessionCreatePath(directory: String): String =
+            "/api/session" + if (directory.isBlank()) "" else "?directory=" + encodeQueryValue(directory)
 
-        private fun sessionPath(session: Session, operation: String): String {
-            require(session.directory.isNotBlank()) { "Session project directory cannot be blank." }
-            return "/session/${encodePathSegment(session.id)}/$operation?directory=" +
-                encodeQueryValue(session.directory)
+        internal fun sessionPath(session: Session, operation: String): String {
+            val suffix = if (operation.isBlank()) "" else "/$operation"
+            val query = if (session.directory.isBlank()) "" else "?directory=" + encodeQueryValue(session.directory)
+            return "/api/session/${encodePathSegment(session.id)}$suffix$query"
         }
 
         private fun encodeQueryValue(value: String): String =
