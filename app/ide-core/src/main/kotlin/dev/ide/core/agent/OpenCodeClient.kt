@@ -108,10 +108,9 @@ internal class OpenCodeClient(
             }
             if (!agent.isNullOrBlank()) put("agent", agent)
         }
-        val sessionPath = sessionPath(session, "")
-        request("POST", sessionPath + "/prompt", body)
-        request("POST", sessionPath + "/experimental-wait")
-        val latest = request("GET", sessionPath + "/message?limit=20&order=desc")
+        request("POST", sessionPath(session, "prompt"), body)
+        request("POST", "/api/experimental/session/" + encodePathSegment(session.id) + "/wait" + directoryQuery(session.directory))
+        val latest = request("GET", sessionPath(session, "message") + if (session.directory.isBlank()) "?limit=20&order=desc" else "&limit=20&order=desc")
         val messages = latest["items"]?.jsonArray ?: latest["messages"]?.jsonArray
         val answer = messages.orEmpty().asSequence()
             .map { it.jsonObject }
@@ -162,6 +161,9 @@ internal class OpenCodeClient(
             val query = if (session.directory.isBlank()) "" else "?directory=" + encodeQueryValue(session.directory)
             return "/api/session/${encodePathSegment(session.id)}$suffix$query"
         }
+
+        private fun directoryQuery(directory: String): String =
+            if (directory.isBlank()) "" else "?directory=" + encodeQueryValue(directory)
 
         private fun encodeQueryValue(value: String): String =
             URLEncoder.encode(value, StandardCharsets.UTF_8.name())
