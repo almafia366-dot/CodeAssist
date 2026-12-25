@@ -1257,10 +1257,6 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
      */
     private fun sendOpenCode(text: String) {
         val root = ctx.servicesOrNull?.workspaceRoot
-        if (root == null) {
-            appendError("Open a project before using OpenCode.")
-            return
-        }
         val attachments = _chatState.value.pendingAttachments
         if (attachments.isNotEmpty()) {
             appendError("OpenCode text turns are enabled first; remove pending attachments and send the message again.")
@@ -1288,7 +1284,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             try {
                 val client = openCode
                 val session = if (existingId != null && existingId != "pending") {
-                    OpenCodeClient.Session(existingId, root.toAbsolutePath().normalize().toString())
+                    OpenCodeClient.Session(existingId, root?.toAbsolutePath()?.normalize()?.toString().orEmpty())
                 } else {
                     client.createSession(root, "CodeAssist")
                 }

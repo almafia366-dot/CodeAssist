@@ -111,6 +111,11 @@ jobs:
           CI_CORE_ONLY: "false"
         run: ./gradlew :ide-core:test --tests '*GradleDistributionResolverTest' --console=plain --stacktrace
 
+      - name: OpenCode server bridge tests
+        env:
+          CI_CORE_ONLY: "false"
+        run: ./gradlew :ide-core:test --tests '*OpenCodeClientTest' --console=plain --stacktrace
+
       # 2) The quality gates: deterministic given the pinned JDK (same `jrt` class library + fixed indexes),
       #    so they gate ranking/recall regressions. One unambiguous invocation per module.
       - name: Java completion quality (lang-java)
