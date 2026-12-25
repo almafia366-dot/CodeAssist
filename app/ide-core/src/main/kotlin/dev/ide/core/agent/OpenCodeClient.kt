@@ -118,19 +118,15 @@ internal class OpenCodeClient(
         agent: String? = null,
     ): Reply = withContext(Dispatchers.IO) {
         require(text.isNotBlank()) { "Message cannot be empty." }
-        val body = buildJsonObject {
-            put("parts", JsonArray(listOf(buildJsonObject {
-                put("type", "text")
-                put("text", text)
-            })))
-            if (!providerId.isNullOrBlank() && !modelId.isNullOrBlank()) {
+        if (!providerId.isNullOrBlank() && !modelId.isNullOrBlank()) {
+            request("POST", sessionPath(session, "model"), buildJsonObject {
                 put("model", buildJsonObject {
+                    put("id", modelId)
                     put("providerID", providerId)
-                    put("modelID", modelId)
                 })
-            }
-            if (!agent.isNullOrBlank()) put("agent", agent)
+            })
         }
+        val body = buildJsonObject { put("text", text) }
         request("POST", sessionPath(session, "prompt"), body)
         request("POST", "/api/experimental/session/" + encodePathSegment(session.id) + "/wait")
         val latestElement = requestElement(
@@ -139,13 +135,19 @@ internal class OpenCodeClient(
         )
         val messages = when (latestElement) {
             is JsonArray -> latestElement
-            is JsonObject -> latestElement["items"]?.jsonArray ?: latestElement["messages"]?.jsonArray ?: JsonArray(emptyList())
+            is JsonObject -> latestElement["data"]?.jsonArray
+                ?: latestElement["items"]?.jsonArray
+                ?: latestElement["messages"]?.jsonArray
+                ?: JsonArray(emptyList())
             else -> JsonArray(emptyList())
         }
         val assistant = messages.asSequence()
             .map { it.jsonObject }
-            .firstOrNull { it["info"]?.jsonObject?.get("role")?.jsonPrimitive?.content == "assistant" }
-        val answer = assistant?.get("parts")?.jsonArray.orEmpty()
+            .firstOrNull {
+                it["type"]?.jsonPrimitive?.content == "assistant" ||
+                    it["info"]?.jsonObject?.get("role")?.jsonPrimitive?.content == "assistant"
+            }
+        val answer = (assistant?.get("content")?.jsonArray ?: assistant?.get("parts")?.jsonArray).orEmpty()
             .mapNotNull { part ->
                 val obj = part.jsonObject
                 if (obj["type"]?.jsonPrimitive?.content == "text") obj["text"]?.jsonPrimitive?.content else null
