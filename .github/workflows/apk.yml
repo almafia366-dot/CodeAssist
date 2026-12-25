@@ -40,6 +40,14 @@ jobs:
         with:
           packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
 
+      # Use the repository's fixed Android debug identity instead of the ephemeral runner key.
+      # This keeps every CI debug APK signed consistently across runs.
+      - name: Restore stable CodeAssist debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          install -m 600 app/ide-android/src/main/assets/debug.keystore "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | grep -E 'SHA256:'
+
       # Same as the framework jobs: one-shot CI builds gain nothing from incremental compilation.
       - name: Disable Kotlin incremental compilation (CI)
         run: |
