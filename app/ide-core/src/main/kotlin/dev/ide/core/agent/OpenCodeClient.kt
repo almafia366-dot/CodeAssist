@@ -41,7 +41,7 @@ internal class OpenCodeClient(
 
     suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
         val response = request("GET", "/provider")
-        response["providers"]?.jsonArray.orEmpty().flatMap { providerValue ->
+        (response["all"]?.jsonArray ?: response["providers"]?.jsonArray).orEmpty().flatMap { providerValue ->
             val provider = providerValue.jsonObject
             val providerId = provider["id"]?.jsonPrimitive?.content ?: return@flatMap emptyList()
             val providerName = provider["name"]?.jsonPrimitive?.content ?: providerId
