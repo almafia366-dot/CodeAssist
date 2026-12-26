@@ -100,6 +100,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         get() = OpenCodeClient(
             baseUrl = pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL,
             password = pref("openCodeServerPassword").orEmpty(),
+            bridge = ctx.andiCodeBridge,
         )
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
