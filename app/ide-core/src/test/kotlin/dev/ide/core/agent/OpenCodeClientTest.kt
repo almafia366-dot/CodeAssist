@@ -46,8 +46,8 @@ class OpenCodeClientTest {
                 "POST /session/ses_test_123/message?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1",
                 requestLine(),
             )
-            assertTrue(requestBody.get().orEmpty().contains("\\"providerID\\":\\"anthropic\\""))
-            assertTrue(requestBody.get().orEmpty().contains("\\"modelID\\":\\"claude-sonnet\\""))
+            assertTrue(requestBody.get().orEmpty().contains("\"providerID\":\"anthropic\""))
+            assertTrue(requestBody.get().orEmpty().contains("\"modelID\":\"claude-sonnet\""))
         }
     }
 
