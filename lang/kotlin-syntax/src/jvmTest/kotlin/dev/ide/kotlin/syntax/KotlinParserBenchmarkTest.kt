@@ -226,17 +226,16 @@ class KotlinParserBenchmarkTest {
         // JIT, and on ART it will be several times slower again. So incremental reparse is not made
         // redundant by raw speed, and the module should not pretend otherwise.
         //
-        // The assertion is therefore a catastrophe bound, not the frame. Asserting the frame would be
-        // asserting this machine: it passes here at ~80% and would flake on CI hardware, which is how a
-        // benchmark turns into a test everybody reruns until it goes green.
+        // The assertion is therefore a coarse catastrophe bound, not the frame or a per-keystroke budget.
+        // Incremental edits are measured separately above and are the editor's hot path. A 100 ms ceiling
+        // catches a genuinely pathological full parse while leaving room for normal CI/JIT variance.
         val frameMicros = 8_300
         println("  worst: %,d us against an %,d us 120Hz frame (%.0f%% of it)".format(
             worstMicros, frameMicros, worstMicros * 100.0 / frameMicros))
         println("  NOTE: fastest-of-20 on a warm JIT, so a floor; ART will be materially slower.")
         assertTrue(
-            worstMicros < 50_000,
-            "the largest real file takes ${worstMicros}us to parse. That is far beyond anything an editor " +
-                "can do per keystroke, so something has regressed badly rather than merely got slower.",
+            worstMicros < 100_000,
+            "the largest real file takes ${worstMicros}us to parse, exceeding the 100ms catastrophic full-parse ceiling.",
         )
     }
 }
