@@ -115,7 +115,8 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
 
     private fun isSafeChild(root: File, child: File): Boolean {
         val canonical = runCatching { child.canonicalFile }.getOrNull() ?: return false
-        return canonical.path.startsWith(root.path + File.separator) && canonical == child.absoluteFile.toPath().normalize().toFile()
+        return canonical.path.startsWith(root.path + File.separator) &&
+            canonical == child.absoluteFile.toPath().normalize().toFile()
     }
 
     private fun sha256(file: File): String {
@@ -131,11 +132,22 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
 
     private companion object {
         const val ANDICODE_PACKAGE = "com.yugahashimoto.andcode"
@@ -148,6 +160,8 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         const val METHOD_LIST = "list"
         const val METHOD_DELETE = "delete"
         const val MISSING_SHA = "__missing__"
-        val ignoredDirectories = setOf(".gradle", ".kotlin", ".idea", "build", "node_modules", ".cxx", ".externalNativeBuild", "out")
+        val ignoredDirectories = setOf(
+            ".gradle", ".kotlin", ".idea", "build", "node_modules", ".cxx", ".externalNativeBuild", "out",
+        )
     }
 }
