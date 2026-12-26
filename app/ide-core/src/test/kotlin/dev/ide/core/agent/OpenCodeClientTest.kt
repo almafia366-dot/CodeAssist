@@ -26,6 +26,32 @@ class OpenCodeClientTest {
     }
 
     @Test
+    fun promptSendsTheExplicitOpenCodeProviderAndModelSelection() = runBlocking {
+        val requestBody = AtomicReference<String?>(null)
+        val project = java.nio.file.Paths.get("/tmp/CodeAssist Demo")
+        val session = OpenCodeClient.Session("ses_test_123", project.toAbsolutePath().normalize().toString())
+
+        withServer(
+            """{"parts":[{"type":"text","text":"OpenCode reply"}]}""",
+            capturedBody = requestBody,
+        ) { baseUrl, requestLine ->
+            val reply = OpenCodeClient(baseUrl, password = "local-secret").prompt(
+                session,
+                "Use the selected model",
+                providerId = "anthropic",
+                modelId = "claude-sonnet",
+            )
+            assertEquals("OpenCode reply", reply.text)
+            assertEquals(
+                "POST /session/ses_test_123/message?directory=%2Ftmp%2FCodeAssist+Demo HTTP/1.1",
+                requestLine(),
+            )
+            assertTrue(requestBody.get().orEmpty().contains("\\"providerID\\":\\"anthropic\\""))
+            assertTrue(requestBody.get().orEmpty().contains("\\"modelID\\":\\"claude-sonnet\\""))
+        }
+    }
+
+    @Test
     fun createSessionScopesRequestToEncodedProjectDirectory() {
         val directory = "/storage/projects/My App #1/源码"
         val path = OpenCodeClient.sessionCreatePath(directory)
@@ -81,6 +107,7 @@ class OpenCodeClientTest {
     private suspend fun withServer(
         responseBody: String,
         capturedAuthorization: AtomicReference<String?>? = null,
+        capturedBody: AtomicReference<String?>? = null,
         block: suspend (String, () -> String) -> Unit,
     ) {
         val server = ServerSocket(0)
@@ -91,11 +118,14 @@ class OpenCodeClientTest {
                     socket.soTimeout = 5_000
                     val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
                     capturedRequestLine.set(input.readLine().orEmpty())
+                    var contentLength = 0
                     var line = input.readLine()
                     while (!line.isNullOrEmpty()) {
                         if (line.startsWith("Authorization:", ignoreCase = true)) capturedAuthorization?.set(line.substringAfter(':').trim())
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
                         line = input.readLine()
                     }
+                    if (contentLength > 0) capturedBody?.set(input.readLine().orEmpty())
                     val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
                     val output = socket.getOutputStream()
                     output.write(
