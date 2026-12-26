@@ -8,6 +8,7 @@ import dev.ide.analytics.AnalyticsEvent
 import dev.ide.analytics.DeviceInfo
 import dev.ide.analytics.EventCategory
 import dev.ide.analytics.Events
+import dev.ide.android.agent.AndroidAndiCodeBridge
 import dev.ide.android.fork.ForkedKotlinCompiler
 import dev.ide.android.fork.ProcessIdentity
 import dev.ide.android.plugins.ApkPluginSource
@@ -256,6 +257,7 @@ object AndroidIde {
         }
         val backend = IdeServicesBackend(
             initial = null, manager = manager,
+            andiCodeBridge = AndroidAndiCodeBridge(appContext),
             buildRunnerFactory = { svc ->
                 dev.ide.android.daemon.RemoteBuildRunner(
                     appContext, svc
