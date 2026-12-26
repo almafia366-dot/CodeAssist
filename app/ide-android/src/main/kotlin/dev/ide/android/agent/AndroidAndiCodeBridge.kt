@@ -92,6 +92,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         require(text.isNotBlank()) { "Message cannot be empty." }
         val payload = buildJsonObject {
             put("sessionId", session.id)
+            put("directory", session.directory)
             put("text", text)
             providerId?.let { put("providerId", it) }
             modelId?.let { put("modelId", it) }
