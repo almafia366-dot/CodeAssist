@@ -18,6 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -41,7 +42,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
     override suspend fun health(): Boolean {
         val value = request(OP_HEALTH)
         return value.asObject()["healthy"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
-            ?: value.jsonPrimitive.contentOrNull?.toBooleanStrictOrNull()
+            ?: (value as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
             ?: false
     }
 
