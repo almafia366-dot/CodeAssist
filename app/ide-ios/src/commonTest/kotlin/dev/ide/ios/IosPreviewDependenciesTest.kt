@@ -142,11 +142,16 @@ class IosPreviewDependenciesTest {
         publishModule(google, "androidx.compose.runtime", "runtime-desktop", "1.10.5",
             jvmVariant(files = """{ "name": "r.jar", "url": "runtime-desktop-1.10.5.jar" }"""), jar = true)
         // Compose Multiplatform's runtime: the real one.
-        versions(central, rt, "runtime", "1.10.5")
+        // The preview injects PREVIEW_COMPOSE_VERSION as a direct root; the fixture must publish it too.
+        versions(central, rt, "runtime", "1.10.5", "1.11.1")
         publishModule(central, rt, "runtime", "1.10.5",
             androidVariant(dep("androidx.compose.runtime", "runtime", "1.10.5")) + "," + jvmVariant(at = at(rt, "runtime-desktop", "1.10.5")))
         publishModule(central, rt, "runtime-desktop", "1.10.5",
             jvmVariant(files = """{ "name": "r.jar", "url": "runtime-desktop-1.10.5.jar" }"""), jar = true)
+        publishModule(central, rt, "runtime", "1.11.1",
+            androidVariant(dep("androidx.compose.runtime", "runtime", "1.10.5")) + "," + jvmVariant(at = at(rt, "runtime-desktop", "1.11.1")))
+        publishModule(central, rt, "runtime-desktop", "1.11.1",
+            jvmVariant(files = """{ "name": "r.jar", "url": "runtime-desktop-1.11.1.jar" }"""), jar = true)
         maven.publishStdlib()
 
         val jars = IosPreviewDependencies(root, maven).classpath(listOf(Coordinate("androidx.compose.material3", "material3", "1.4.0")))
