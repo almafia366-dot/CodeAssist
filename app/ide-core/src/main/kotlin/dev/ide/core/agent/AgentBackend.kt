@@ -679,6 +679,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
      */
     private fun chosenModel(providerId: String): String? {
         pref("model.$providerId")?.let { return it }
+        // OpenCode is a separate agent runtime. Never inherit the legacy CodeAssist model preference.
+        if (providerId == OPENCODE) return null
         val legacy = pref("model") ?: return null
         return legacy.takeIf { modelBelongsTo(it, providerId) }
     }
