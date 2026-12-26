@@ -649,8 +649,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // versionCode must exceed the last published release (the previous-codebase app reached ~29).
-        versionCode = 152
-        versionName = "3.58.1"
+        versionCode = 154
+        versionName = "3.58.2"
         // connectedAndroidTest harness (the on-device Kotlin-compiler discovery spike).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -839,10 +839,19 @@ android {
         // :ide-android-e2e tests; only the signing and the ad ids differ.
         create("profile") {
             initWith(getByName("release"))
-            // Sign with the release/upload key when a keystore is configured (so testers get a build with
-            // the published signature identity); fall back to the debug key so the variant still installs
-            // locally when no release keystore is present.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // CI distribution builds must never silently fall back to the runner's ephemeral debug key.
+            // That key changes between GitHub-hosted runners and makes the APK impossible to install as
+            // an update over the previously distributed build.
+            val releaseSigning = signingConfigs.findByName("release")
+            if (providers.gradleProperty("codeassist.requireReleaseSigning").orNull == "true" &&
+                releaseSigning == null
+            ) {
+                throw GradleException(
+                    "A release keystore is required for a distributable profile APK. " +
+                        "Configure RELEASE_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD; refusing debug signing."
+                )
+            }
+            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             // Lets the shell attach simpleperf, Perfetto heap/CPU profiling and `am profile` to this
             // non-debuggable build without the debuggable slowdown.

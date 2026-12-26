@@ -97,7 +97,10 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     private val transport = OkHttpLlmTransport()
     private val openCode: OpenCodeClient
-        get() = OpenCodeClient(pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL)
+        get() = OpenCodeClient(
+            baseUrl = pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL,
+            password = pref("openCodeServerPassword").orEmpty(),
+        )
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
      * ports; absent on desktop builds without Supabase and in tests, where the provider list is BYO-key only.
@@ -676,6 +679,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
      */
     private fun chosenModel(providerId: String): String? {
         pref("model.$providerId")?.let { return it }
+        // OpenCode is a separate agent runtime. Never inherit the legacy CodeAssist model preference.
+        if (providerId == OPENCODE) return null
         val legacy = pref("model") ?: return null
         return legacy.takeIf { modelBelongsTo(it, providerId) }
     }
@@ -831,6 +836,12 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (normalized.isBlank()) return
         if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) return
         ctx.manager?.setPreference("settings.$AI_PAGE.openCodeServerUrl", normalized)
+    }
+
+    override fun openCodeServerPassword(): String = pref("openCodeServerPassword").orEmpty()
+
+    override fun setOpenCodeServerPassword(password: String) {
+        ctx.manager?.setPreference("settings.$AI_PAGE.openCodeServerPassword", password)
     }
 
     override suspend fun checkOpenCode(): Boolean =
@@ -1035,9 +1046,6 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     return@launch
                 }
                 _models.value = fetched.map { UiAgentModel(it.id, it.name) }
-                if (pref("model.$OPENCODE").isNullOrBlank()) {
-                    fetched.firstOrNull()?.let { setModel(it.id) }
-                }
             }
             return
         }

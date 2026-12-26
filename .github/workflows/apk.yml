@@ -6,10 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Build the installable Android APK (:ide-android). Unlike the framework jobs, this needs the full
-# module set (CI_CORE_ONLY must stay unset) and the Android SDK; the runner's stock SDK plus the exact
-# platform AGP wants (android-36.1 for compileSdk=36 + compileSdkMinor=1) are provisioned with
-# setup-android. The `debug` variant is signed with the debug key so the artifact installs directly.
+# Distribution builds use the persistent release key, never the per-runner debug key.
+# If the key or its pinned certificate fingerprint is unavailable, the job fails before
+# building/uploading an APK.
 env:
   JAVA_VERSION: "25"
 
@@ -19,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: assembleDebug
+    name: assembleProfile (verified signing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,31 +32,70 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # Provision the Android SDK the module needs (licenses accepted by setup-android). sdkmanager is a
-      # no-op for components the runner already ships.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
 
-      # Same as the framework jobs: one-shot CI builds gain nothing from incremental compilation.
       - name: Disable Kotlin incremental compilation (CI)
         run: |
           mkdir -p ~/.gradle
           echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
 
-      # Compile instrumentation sources on every PR as well as the app. The Gradle JVM-host probe lives in
-      # androidTest and must not silently rot just because the emulator suite is nightly-only.
       - name: Compile Android instrumentation tests
         run: ./gradlew :ide-android:compileDebugAndroidTestKotlin --console=plain --stacktrace
 
-      - name: Build debug APK
-        run: ./gradlew :ide-android:assembleDebug --console=plain --stacktrace
+      - name: Require persistent signing identity
+        env:
+          KEYSTORE_BASE64: ${{ secrets.CODEASSIST_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ secrets.CODEASSIST_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD EXPECTED_CERT_SHA256; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Missing required GitHub Actions secret: $name. No distributable APK will be built."
+              exit 1
+            fi
+          done
+          mkdir -p keystore
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/release.jks
+          test -s keystore/release.jks
+          echo "RELEASE_STORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "EXPECTED_CERT_SHA256=$EXPECTED_CERT_SHA256" >> "$GITHUB_ENV"
 
-      - name: Upload APK
+      - name: Build signed profile APK
+        run: ./gradlew :ide-android:assembleProfile -Pcodeassist.requireReleaseSigning=true --console=plain --stacktrace
+
+      - name: Verify APK identity and signature
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.CODEASSIST_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK="$(find app/ide-android/build/outputs/apk/profile -name '*.apk' -type f -print -quit)"
+          test -n "$APK"
+          apksigner verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
+          ACTUAL_CERT="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' /tmp/apksigner.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$ACTUAL_CERT" ] || [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::APK signing certificate mismatch. Refusing to upload this APK."
+            exit 1
+          fi
+          PACKAGE="$(apkanalyzer manifest application-id "$APK")"
+          VERSION_CODE="$(apkanalyzer manifest version-code "$APK")"
+          test "$PACKAGE" = "com.tyron.code"
+          test "$VERSION_CODE" -ge 154
+          echo "Verified package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT"
+
+      - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
-          name: codeassist-debug-apk
-          path: app/ide-android/build/outputs/apk/debug/*.apk
+          name: codeassist-profile-apk
+          path: app/ide-android/build/outputs/apk/profile/*.apk
           if-no-files-found: error
           retention-days: 30
