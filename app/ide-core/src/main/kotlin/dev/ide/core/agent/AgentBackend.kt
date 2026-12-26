@@ -1303,6 +1303,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 }
                 _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
                 val reply = client.prompt(session, text, selected[0], selected[1])
+                ctx.bumpFileSystemEpoch()
                 mutateAssistant(assistantId) {
                     it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
                 }
