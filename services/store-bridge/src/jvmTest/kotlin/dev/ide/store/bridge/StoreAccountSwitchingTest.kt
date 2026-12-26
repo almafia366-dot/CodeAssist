@@ -12,6 +12,7 @@ import dev.ide.ui.backend.UiSignInPhase
 import dev.ide.ui.backend.UiStoreAuthState
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -81,10 +82,15 @@ class StoreAccountSwitchingTest {
 
     private fun bridge(accounts: Accounts): StoreAccounts {
         lateinit var b: StoreAccounts
+        // Cold-start restore runs on storeIo and may adopt before the constructor returns.
+        // Hold the callback until b is assigned so the test cannot race its lateinit reference.
+        val constructed = CountDownLatch(1)
         b = StoreAccounts(accounts, onSignedIn = { account ->
+            constructed.await()
             seenWhileAdopting += b.authState().value
             account.copy(handle = account.handle ?: "${account.userId}_handle")
         })
+        constructed.countDown()
         awaitAccount(b, "alice")
         seenWhileAdopting.clear()
         return b
