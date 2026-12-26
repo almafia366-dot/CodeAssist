@@ -100,6 +100,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         get() = OpenCodeClient(
             baseUrl = pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL,
             password = pref("openCodeServerPassword").orEmpty(),
+            bridge = ctx.andiCodeBridge,
         )
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
@@ -1138,8 +1139,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (selectedProviderId() == OPENCODE) {
             val root = ctx.servicesOrNull?.workspaceRoot
             val sessionId = _chatState.value.sessionId
-                ?.takeIf { it.startsWith("opencode:") }
-                ?.removePrefix("opencode:")
+                ?.takeIf { it.startsWith("andicode:") }
+                ?.removePrefix("andicode:")
                 ?.takeIf { it.isNotBlank() && it != "pending" }
             if (root != null && sessionId != null) {
                 scope.launch {
@@ -1280,7 +1281,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             appendError("Choose an OpenCode model first. Open the provider settings and fetch its models.")
             return
         }
-        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }?.removePrefix("opencode:")
+        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("andicode:") }?.removePrefix("andicode:")
         val userId = msgIds.incrementAndGet()
         val assistantId = msgIds.incrementAndGet()
         _chatState.update { state ->
@@ -1289,7 +1290,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     UiAgentMessage(userId, UiAgentRole.USER, text) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
-                sessionId = state.sessionId ?: "opencode:pending",
+                sessionId = state.sessionId ?: "andicode:pending",
             )
         }
         job = scope.launch {
@@ -1300,8 +1301,9 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 } else {
                     client.createSession(root, "CodeAssist")
                 }
-                _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
+                _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
                 val reply = client.prompt(session, text, selected[0], selected[1])
+                ctx.bumpFileSystemEpoch()
                 mutateAssistant(assistantId) {
                     it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
                 }
@@ -1433,7 +1435,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (creatingApp) return
         val state = _chatState.value
         val id = state.sessionId ?: return
-        val history = if (id.startsWith("opencode:")) emptyList() else loop?.snapshot() ?: return
+        val history = if (id.startsWith("andicode:")) emptyList() else loop?.snapshot() ?: return
         val root = ctx.servicesOrNull?.workspaceRoot ?: return
         val saved = runCatching { sessionStore.save(id, state.messages, history) }.getOrNull() ?: return
         runCatching { recentChatIndex.record(root, saved) }

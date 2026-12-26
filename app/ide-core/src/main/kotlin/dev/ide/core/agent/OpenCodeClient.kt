@@ -18,6 +18,20 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/** Host-provided IPC port for AndiCode. The Android host supplies a Messenger implementation;
+ * desktop and tests may leave it absent and use the compatible HTTP client below. */
+interface AndiCodeBridge {
+    data class Session(val id: String, val directory: String)
+    data class ModelChoice(val id: String, val name: String)
+    data class Reply(val text: String, val rawJson: String)
+
+    suspend fun health(): Boolean
+    suspend fun models(): List<ModelChoice>
+    suspend fun createSession(directory: String, title: String?): Session
+    suspend fun abort(session: Session)
+    suspend fun prompt(session: Session, text: String, providerId: String?, modelId: String?, agent: String?): Reply
+}
+
 /**
  * HTTP client for an already-running OpenCode server (for example AndiCode's local server).
  *
@@ -29,19 +43,24 @@ internal class OpenCodeClient(
     private val password: String = "",
     private val connectTimeoutMs: Int = 5_000,
     private val readTimeoutMs: Int = 600_000,
+    private val bridge: AndiCodeBridge? = null,
 ) {
     data class Session(val id: String, val directory: String)
     data class Reply(val text: String, val raw: JsonObject)
     data class ModelChoice(val id: String, val name: String)
 
     init {
-        require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
-            "OpenCode server URL must use HTTP or HTTPS."
+        if (bridge == null) {
+            require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
+                "OpenCode server URL must use HTTP or HTTPS."
+            }
         }
         require(connectTimeoutMs > 0 && readTimeoutMs > 0) { "Timeouts must be positive." }
     }
 
-    suspend fun models(): List<ModelChoice> = withContext(Dispatchers.IO) {
+    suspend fun models(): List<ModelChoice> {
+        bridge?.let { return it.models().map { model -> ModelChoice(model.id, model.name) } }
+        return withContext(Dispatchers.IO) {
         val response = request("GET", "/provider")
         (response["all"]?.jsonArray ?: response["providers"]?.jsonArray).orEmpty().flatMap { providerValue ->
             val provider = providerValue.jsonObject
@@ -53,17 +72,21 @@ internal class OpenCodeClient(
                 ModelChoice("$providerId/$modelId", "$providerName · $modelName")
             }
         }.sortedBy { it.name.lowercase() }
+        }
     }
 
     /** Version is informational only: no release number is required or pinned by this client. */
     data class ServerInfo(val healthy: Boolean, val version: String? = null)
 
-    suspend fun serverInfo(): ServerInfo = withContext(Dispatchers.IO) {
+    suspend fun serverInfo(): ServerInfo {
+        bridge?.let { return ServerInfo(healthy = it.health()) }
+        return withContext(Dispatchers.IO) {
         val response = request("GET", "/global/health")
         ServerInfo(
             healthy = response["healthy"]?.jsonPrimitive?.content == "true",
             version = response["version"]?.jsonPrimitive?.content,
         )
+        }
     }
 
     suspend fun health(): Boolean = serverInfo().healthy
@@ -73,17 +96,26 @@ internal class OpenCodeClient(
      * with the `directory` query parameter; omitting it would silently bind work to the server's
      * process directory instead of the project currently open in the IDE.
      */
-    suspend fun createSession(directory: Path, title: String? = null): Session = withContext(Dispatchers.IO) {
+    suspend fun createSession(directory: Path, title: String? = null): Session {
         val absoluteDirectory = directory.toAbsolutePath().normalize().toString()
+        bridge?.let {
+            val session = it.createSession(absoluteDirectory, title)
+            return Session(session.id, session.directory)
+        }
+        return withContext(Dispatchers.IO) {
         val body = buildJsonObject { title?.let { put("title", it) } }
         val response = request("POST", sessionCreatePath(absoluteDirectory), body)
         val id = response["id"]?.jsonPrimitive?.content
             ?: throw IOException("OpenCode did not return a session id.")
         Session(id, absoluteDirectory)
+        }
     }
 
-    suspend fun abort(session: Session) = withContext(Dispatchers.IO) {
-        request("POST", sessionPath(session, "abort"))
+    suspend fun abort(session: Session) {
+        bridge?.let { it.abort(AndiCodeBridge.Session(session.id, session.directory)); return }
+        withContext(Dispatchers.IO) {
+            request("POST", sessionPath(session, "abort"))
+        }
     }
 
     /**
@@ -96,8 +128,17 @@ internal class OpenCodeClient(
         providerId: String? = null,
         modelId: String? = null,
         agent: String? = null,
-    ): Reply = withContext(Dispatchers.IO) {
+    ): Reply {
         require(text.isNotBlank()) { "Message cannot be empty." }
+        bridge?.let {
+            val bridgeSession = AndiCodeBridge.Session(session.id, session.directory)
+            val reply = it.prompt(bridgeSession, text, providerId, modelId, agent)
+            return Reply(
+                reply.text,
+                runCatching { Json.parseToJsonElement(reply.rawJson).jsonObject }.getOrDefault(JsonObject(emptyMap())),
+            )
+        }
+        return withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("parts", JsonArray(listOf(buildJsonObject {
                 put("type", "text")
@@ -122,6 +163,7 @@ internal class OpenCodeClient(
             } else null
         }.joinToString("")
         Reply(answer, latest)
+        }
     }
 
     private fun request(method: String, path: String, body: JsonObject? = null): JsonObject {
