@@ -117,7 +117,8 @@ object JavaClassNamesIndex : IndexExtension<String, ClassNameValue> {
 /** classLocator: every library class FQN -> the normalized path of the owning jar (LIBRARY only). */
 object JavaClassLocatorIndex : IndexExtension<String, String> {
     override val id = IndexId("java.classLocator")
-    override val version = 1
+    // v2: the emitted locator value/segment format changed; invalidate persisted v1 jar-location segments.
+    override val version = 2
     override val keyDescriptor: KeyDescriptor<String> = StringKeyDescriptor
     override val valueExternalizer = StringExternalizer
     override val matching = MatchingMode.PREFIX_ONLY
