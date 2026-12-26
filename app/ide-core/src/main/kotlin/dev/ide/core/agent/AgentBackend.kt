@@ -1281,7 +1281,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             appendError("Choose an OpenCode model first. Open the provider settings and fetch its models.")
             return
         }
-        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }?.removePrefix("opencode:")
+        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("andicode:") }?.removePrefix("andicode:")
         val userId = msgIds.incrementAndGet()
         val assistantId = msgIds.incrementAndGet()
         _chatState.update { state ->
@@ -1290,7 +1290,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     UiAgentMessage(userId, UiAgentRole.USER, text) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
-                sessionId = state.sessionId ?: "opencode:pending",
+                sessionId = state.sessionId ?: "andicode:pending",
             )
         }
         job = scope.launch {
@@ -1301,7 +1301,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 } else {
                     client.createSession(root, "CodeAssist")
                 }
-                _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
+                _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
                 val reply = client.prompt(session, text, selected[0], selected[1])
                 ctx.bumpFileSystemEpoch()
                 mutateAssistant(assistantId) {
