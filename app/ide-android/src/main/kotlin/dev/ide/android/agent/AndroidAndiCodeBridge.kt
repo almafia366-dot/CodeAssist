@@ -70,7 +70,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
             put("directory", directory)
             title?.let { put("title", it) }
         }
-        val value = request(OP_CREATE_SESSION, payload)
+        val value = request(OP_CREATE_SESSION, payload, timeoutMs = WORKSPACE_SYNC_TIMEOUT_MS)
         val obj = value.jsonObject
         val id = obj["id"]?.jsonPrimitive?.contentOrNull
             ?: error("AndiCode did not return a session id.")
@@ -228,5 +228,6 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         const val OP_PROMPT = "prompt"
         const val REQUEST_TIMEOUT_MS = 30_000L
         const val PROMPT_TIMEOUT_MS = 10 * 60 * 1000L
+        const val WORKSPACE_SYNC_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }
