@@ -18,6 +18,20 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
+/** Host-provided IPC port for AndiCode. The Android host supplies a Messenger implementation;
+ * desktop and tests may leave it absent and use the compatible HTTP client below. */
+interface AndiCodeBridge {
+    data class Session(val id: String, val directory: String)
+    data class ModelChoice(val id: String, val name: String)
+    data class Reply(val text: String, val rawJson: String)
+
+    suspend fun health(): Boolean
+    suspend fun models(): List<ModelChoice>
+    suspend fun createSession(directory: String, title: String?): Session
+    suspend fun abort(session: Session)
+    suspend fun prompt(session: Session, text: String, providerId: String?, modelId: String?, agent: String?): Reply
+}
+
 /**
  * HTTP client for an already-running OpenCode server (for example AndiCode's local server).
  *
