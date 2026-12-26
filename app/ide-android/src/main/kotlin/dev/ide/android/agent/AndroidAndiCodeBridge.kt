@@ -145,7 +145,9 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                                 .onFailure { continuation.resumeWithException(it) }
                         } else {
                             continuation.resumeWithException(
-                                IllegalStateException(incoming.data.getString(KEY_ERROR) ?: "AndiCode bridge request failed.")
+                                IllegalStateException(
+                                    incoming.data.getString(KEY_ERROR) ?: "AndiCode bridge request failed."
+                                )
                             )
                         }
                         unbind()
