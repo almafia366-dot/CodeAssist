@@ -399,6 +399,11 @@
                     android:name="com.unity3d.services.core.configuration.AdsSdkInitializer"
                     tools:node="remove" />
         </provider>
+        <provider
+                android:name=".agent.AndiCodeWorkspaceProvider"
+                android:authorities="com.tyron.code.andicode.workspace"
+                android:exported="true"
+                android:grantUriPermissions="false" />
     </application>
 
 </manifest>
