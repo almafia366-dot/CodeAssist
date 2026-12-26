@@ -50,8 +50,10 @@ internal class OpenCodeClient(
     data class ModelChoice(val id: String, val name: String)
 
     init {
-        require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
-            "OpenCode server URL must use HTTP or HTTPS."
+        if (bridge == null) {
+            require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
+                "OpenCode server URL must use HTTP or HTTPS."
+            }
         }
         require(connectTimeoutMs > 0 && readTimeoutMs > 0) { "Timeouts must be positive." }
     }
