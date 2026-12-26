@@ -33,7 +33,7 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
                 require(directory.isDirectory) { "Workspace path is not a directory." }
                 val entries = JSONArray()
                 directory.listFiles().orEmpty().sortedBy { it.name }.forEach { child ->
-                    if (!isSafeChild(root, child) || child.isHidden && child.name == ".") return@forEach
+                    if (!isSafeChild(root, child) || child.name in IGNORED_DIRECTORIES) return@forEach
                     if (!child.isFile && !child.isDirectory) return@forEach
                     val entry = JSONObject()
                         .put("name", child.name)
@@ -103,7 +103,6 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
     }
 
     private fun resolveChild(root: File, relative: String): File {
-        require(relative.isNotBlank() || relative.isEmpty()) { "Invalid relative path." }
         require(!relative.startsWith("/") && relative.split('/').none { it == ".." || it == "." }) {
             "Workspace path must stay relative to the project."
         }
@@ -116,7 +115,7 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
 
     private fun isSafeChild(root: File, child: File): Boolean {
         val canonical = runCatching { child.canonicalFile }.getOrNull() ?: return false
-        return canonical.path.startsWith(root.path + File.separator) && canonical == child.absoluteFile.normalize()
+        return canonical.path.startsWith(root.path + File.separator) && canonical == child.absoluteFile.toPath().normalize().toFile()
     }
 
     private fun sha256(file: File): String {
@@ -149,5 +148,6 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         const val METHOD_LIST = "list"
         const val METHOD_DELETE = "delete"
         const val MISSING_SHA = "__missing__"
+        val IGNORED_DIRECTORIES = setOf(".gradle", ".kotlin", ".idea", "build")
     }
 }
