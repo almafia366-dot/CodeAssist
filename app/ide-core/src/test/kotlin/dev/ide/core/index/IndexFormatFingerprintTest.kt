@@ -56,7 +56,7 @@ class IndexFormatFingerprintTest {
             when {
                 was == null -> stale += "$id (new index)"
                 was.version == now.version && was.hash != now.hash -> unbumped += "$id (still v${now.version})"
-                was != now -> stale += "$id (v${was.version} -> v${now.version})"
+                was != now -> stale += "$id (v${was.version} -> v${now.version}; hash=${now.hash})"
             }
         }
         stale += (recorded.indexes.keys - current.indexes.keys).map { "$it (removed)" }
