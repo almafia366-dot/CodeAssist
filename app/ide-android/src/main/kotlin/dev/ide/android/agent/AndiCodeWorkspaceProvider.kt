@@ -33,7 +33,7 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
                 require(directory.isDirectory) { "Workspace path is not a directory." }
                 val entries = JSONArray()
                 directory.listFiles().orEmpty().sortedBy { it.name }.forEach { child ->
-                    if (!isSafeChild(root, child) || child.name in IGNORED_DIRECTORIES) return@forEach
+                    if (!isSafeChild(root, child) || child.name in ignoredDirectories) return@forEach
                     if (!child.isFile && !child.isDirectory) return@forEach
                     val entry = JSONObject()
                         .put("name", child.name)
@@ -148,6 +148,6 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         const val METHOD_LIST = "list"
         const val METHOD_DELETE = "delete"
         const val MISSING_SHA = "__missing__"
-        val IGNORED_DIRECTORIES = setOf(".gradle", ".kotlin", ".idea", "build")
+        val ignoredDirectories = setOf(".gradle", ".kotlin", ".idea", "build", "node_modules", ".cxx", ".externalNativeBuild", "out")
     }
 }
