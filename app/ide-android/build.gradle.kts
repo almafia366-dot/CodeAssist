@@ -1343,6 +1343,8 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.core)
+    // Messenger bridge payloads are encoded with kotlinx.serialization JSON.
+    implementation(libs.kotlinx.serialization.json)
 
     // The on-device Kotlin interpreter (:interp-core) + its Compose bridge/render surface (:interp-compose,
     // dev.ide.interp.compose — KMP, re-exporting :interp-core): drives a ResolvedTree against the real
