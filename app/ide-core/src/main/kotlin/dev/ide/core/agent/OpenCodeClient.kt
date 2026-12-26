@@ -98,7 +98,10 @@ internal class OpenCodeClient(
      */
     suspend fun createSession(directory: Path, title: String? = null): Session {
         val absoluteDirectory = directory.toAbsolutePath().normalize().toString()
-        bridge?.let { return it.createSession(absoluteDirectory, title).let { session -> Session(session.id, session.directory) } }
+        bridge?.let {
+            val session = it.createSession(absoluteDirectory, title)
+            return Session(session.id, session.directory)
+        }
         return withContext(Dispatchers.IO) {
         val body = buildJsonObject { title?.let { put("title", it) } }
         val response = request("POST", sessionCreatePath(absoluteDirectory), body)
@@ -128,7 +131,8 @@ internal class OpenCodeClient(
     ): Reply {
         require(text.isNotBlank()) { "Message cannot be empty." }
         bridge?.let {
-            val reply = it.prompt(AndiCodeBridge.Session(session.id, session.directory), text, providerId, modelId, agent)
+            val bridgeSession = AndiCodeBridge.Session(session.id, session.directory)
+            val reply = it.prompt(bridgeSession, text, providerId, modelId, agent)
             return Reply(
                 reply.text,
                 runCatching { Json.parseToJsonElement(reply.rawJson).jsonObject }.getOrDefault(JsonObject(emptyMap())),
