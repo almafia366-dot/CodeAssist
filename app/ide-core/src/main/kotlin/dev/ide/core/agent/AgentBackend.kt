@@ -1139,8 +1139,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (selectedProviderId() == OPENCODE) {
             val root = ctx.servicesOrNull?.workspaceRoot
             val sessionId = _chatState.value.sessionId
-                ?.takeIf { it.startsWith("opencode:") }
-                ?.removePrefix("opencode:")
+                ?.takeIf { it.startsWith("andicode:") }
+                ?.removePrefix("andicode:")
                 ?.takeIf { it.isNotBlank() && it != "pending" }
             if (root != null && sessionId != null) {
                 scope.launch {
@@ -1435,7 +1435,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (creatingApp) return
         val state = _chatState.value
         val id = state.sessionId ?: return
-        val history = if (id.startsWith("opencode:")) emptyList() else loop?.snapshot() ?: return
+        val history = if (id.startsWith("andicode:")) emptyList() else loop?.snapshot() ?: return
         val root = ctx.servicesOrNull?.workspaceRoot ?: return
         val saved = runCatching { sessionStore.save(id, state.messages, history) }.getOrNull() ?: return
         runCatching { recentChatIndex.record(root, saved) }
