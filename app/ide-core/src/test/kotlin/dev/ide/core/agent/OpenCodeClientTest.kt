@@ -125,7 +125,16 @@ class OpenCodeClientTest {
                         if (line.startsWith("Content-Length:", ignoreCase = true)) contentLength = line.substringAfter(':').trim().toIntOrNull() ?: 0
                         line = input.readLine()
                     }
-                    if (contentLength > 0) capturedBody?.set(input.readLine().orEmpty())
+                    if (contentLength > 0) {
+                        val body = CharArray(contentLength)
+                        var read = 0
+                        while (read < contentLength) {
+                            val count = input.read(body, read, contentLength - read)
+                            if (count < 0) break
+                            read += count
+                        }
+                        capturedBody?.set(String(body, 0, read))
+                    }
                     val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
                     val output = socket.getOutputStream()
                     output.write(
