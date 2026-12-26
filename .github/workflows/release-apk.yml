@@ -92,7 +92,10 @@ jobs:
           package_id="$(apkanalyzer manifest application-id "$apk")"
           version_name="$(apkanalyzer manifest version-name "$apk")"
           version_code="$(apkanalyzer manifest version-code "$apk")"
-          actual="$(apksigner verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //p' | head -n1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.android/sdk}}"
+          apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner -print | sort -V | tail -n1)"
+          test -n "$apksigner"
+          actual="$("$apksigner" verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //p' | head -n1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
           expected="$(printf '%s' "$CODEASSIST_SIGNING_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           test "$package_id" = "com.tyron.code"
           if [ "$actual" != "$expected" ]; then
