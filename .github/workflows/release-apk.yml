@@ -1,0 +1,116 @@
+name: Signed Release APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "app/ide-android/**"
+      - "app/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - ".github/workflows/release-apk.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "25"
+
+jobs:
+  build:
+    name: Build and verify signed Release APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 platforms;android-36.1 build-tools;36.0.0"
+
+      - name: Restore release keystore and verify certificate
+        env:
+          CODEASSIST_KEYSTORE_BASE64: ${{ secrets.CODEASSIST_KEYSTORE_BASE64 }}
+          CODEASSIST_SIGNING_CERT_SHA256: ${{ secrets.CODEASSIST_SIGNING_CERT_SHA256 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$CODEASSIST_KEYSTORE_BASE64"
+          test -n "$CODEASSIST_SIGNING_CERT_SHA256"
+          test -n "$RELEASE_STORE_PASSWORD"
+          test -n "$RELEASE_KEY_ALIAS"
+          test -n "$RELEASE_KEY_PASSWORD"
+          export RELEASE_STORE_FILE="$GITHUB_WORKSPACE/codeassist-release.jks"
+          printf '%s' "$CODEASSIST_KEYSTORE_BASE64" | base64 --decode > "$RELEASE_STORE_FILE"
+          test -s "$RELEASE_STORE_FILE"
+          keytool -list -keystore "$RELEASE_STORE_FILE" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null
+          actual="$(keytool -exportcert -keystore "$RELEASE_STORE_FILE" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$CODEASSIST_SIGNING_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Keystore certificate SHA-256 does not match CODEASSIST_SIGNING_CERT_SHA256."
+            exit 1
+          fi
+          echo "Keystore alias and certificate SHA-256 verified."
+          echo "RELEASE_STORE_FILE=$RELEASE_STORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Disable Kotlin incremental compilation (CI)
+        run: |
+          mkdir -p ~/.gradle
+          echo "kotlin.incremental=false" >> ~/.gradle/gradle.properties
+
+      - name: Build signed Release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew :ide-android:assembleRelease -Pcodeassist.testAdsInRelease=true --console=plain --stacktrace
+
+      - name: Verify APK identity and signature
+        shell: bash
+        env:
+          CODEASSIST_SIGNING_CERT_SHA256: ${{ secrets.CODEASSIST_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          apk="$(find app/ide-android/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          package_id="$(apkanalyzer manifest application-id "$apk")"
+          version_name="$(apkanalyzer manifest version-name "$apk")"
+          version_code="$(apkanalyzer manifest version-code "$apk")"
+          actual="$(apksigner verify --print-certs "$apk" | sed -n 's/.*SHA-256 digest: //p' | head -n1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$CODEASSIST_SIGNING_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test "$package_id" = "com.tyron.code"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::APK signing certificate does not match the configured certificate."
+            exit 1
+          fi
+          {
+            echo "### Signed Release APK verified"
+            echo "- Application ID: $package_id"
+            echo "- Version: $version_name ($version_code)"
+            echo "- SHA-256 certificate: $actual"
+            echo "- APK: $apk"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeassist-release-signed
+          path: app/ide-android/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 30
