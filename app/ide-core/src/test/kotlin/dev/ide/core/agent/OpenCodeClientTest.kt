@@ -12,6 +12,19 @@ import kotlinx.coroutines.runBlocking
 
 class OpenCodeClientTest {
 
+
+    @Test
+    fun requestsUseOpenCodeBasicAuthenticationAndModelsAreReadFromServer() = runBlocking {
+        val authorization = AtomicReference<String?>(null)
+        val response = """{"all":[{"id":"anthropic","name":"Anthropic","models":{"claude-sonnet":{"name":"Claude Sonnet"}}}]}"""
+        withServer(response, authorization) { baseUrl, requestLine ->
+            val models = OpenCodeClient(baseUrl, password = "local-secret").models()
+            assertEquals("GET /provider HTTP/1.1", requestLine())
+            assertEquals("Basic b3BlbmNvZGU6bG9jYWwtc2VjcmV0", authorization.get())
+            assertEquals(listOf(OpenCodeClient.ModelChoice("anthropic/claude-sonnet", "Anthropic · Claude Sonnet")), models)
+        }
+    }
+
     @Test
     fun createSessionScopesRequestToEncodedProjectDirectory() {
         val directory = "/storage/projects/My App #1/源码"
@@ -65,7 +78,11 @@ class OpenCodeClientTest {
         }
     }
 
-    private suspend fun withServer(responseBody: String, block: suspend (String, () -> String) -> Unit) {
+    private suspend fun withServer(
+        responseBody: String,
+        capturedAuthorization: AtomicReference<String?>? = null,
+        block: suspend (String, () -> String) -> Unit,
+    ) {
         val server = ServerSocket(0)
         val capturedRequestLine = AtomicReference("")
         val worker = thread(start = true, isDaemon = true) {
@@ -75,7 +92,10 @@ class OpenCodeClientTest {
                     val input = socket.getInputStream().bufferedReader(StandardCharsets.UTF_8)
                     capturedRequestLine.set(input.readLine().orEmpty())
                     var line = input.readLine()
-                    while (!line.isNullOrEmpty()) line = input.readLine()
+                    while (!line.isNullOrEmpty()) {
+                        if (line.startsWith("Authorization:", ignoreCase = true)) capturedAuthorization?.set(line.substringAfter(':').trim())
+                        line = input.readLine()
+                    }
                     val bytes = responseBody.toByteArray(StandardCharsets.UTF_8)
                     val output = socket.getOutputStream()
                     output.write(

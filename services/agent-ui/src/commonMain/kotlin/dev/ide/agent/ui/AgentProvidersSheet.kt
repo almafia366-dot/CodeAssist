@@ -167,6 +167,8 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                             onFetchGatewayModels = { backend.agent.fetchGatewayModels() },
                             openCodeServerUrl = backend.agent.openCodeServerUrl(),
                             onSetOpenCodeServerUrl = { backend.agent.setOpenCodeServerUrl(it) },
+                            openCodeServerPassword = backend.agent.openCodeServerPassword(),
+                            onSetOpenCodeServerPassword = { backend.agent.setOpenCodeServerPassword(it) },
                             onCheckOpenCode = { backend.agent.checkOpenCode() },
                             onRefreshOpenCodeModels = { backend.agent.refreshModels() },
                             onSetOpenCodeModel = { backend.agent.setModel(it) },
@@ -240,6 +242,8 @@ private fun ProviderCard(
     signIn: (@Composable () -> Unit)? = null,
     openCodeServerUrl: String = "",
     onSetOpenCodeServerUrl: (String) -> Unit = {},
+    openCodeServerPassword: String = "",
+    onSetOpenCodeServerPassword: (String) -> Unit = {},
     onCheckOpenCode: suspend () -> Boolean = { false },
     onRefreshOpenCodeModels: () -> Unit = {},
     onSetOpenCodeModel: (String) -> Unit = {},
@@ -256,6 +260,8 @@ private fun ProviderCard(
     var caCert by remember(provider.id) { mutableStateOf(gatewayCaCert) }
     // A gateway is often a local server that takes no key, so its URL alone makes it usable.
     var openCodeUrl by remember(provider.id, openCodeServerUrl) { mutableStateOf(oneLine(openCodeServerUrl)) }
+    var openCodePassword by remember(provider.id, openCodeServerPassword) { mutableStateOf(openCodeServerPassword) }
+    var openCodeModel by remember(provider.id, provider.defaultModel) { mutableStateOf(provider.defaultModel) }
     var openCodeStatus by remember(provider.id, openCodeServerUrl) { mutableStateOf<Boolean?>(null) }
     var checkingOpenCode by remember { mutableStateOf(false) }
     val cardScope = rememberCoroutineScope()
@@ -339,7 +345,14 @@ private fun ProviderCard(
                 )
                 if (openCodeStatus == true) Text("OpenCode connected.", color = scheme.tertiary)
                 if (openCodeStatus == false) Text("OpenCode connection failed.", color = scheme.error)
-                PlainField(provider.defaultModel, "Model ID (provider/model)") { onSetOpenCodeModel(it) }
+                SecretField(openCodePassword, "OpenCode server password") {
+                    openCodePassword = it
+                    onSetOpenCodeServerPassword(it)
+                }
+                PlainField(openCodeModel, "Model ID (provider/model) — optional") {
+                    openCodeModel = it
+                    onSetOpenCodeModel(it)
+                }
                 Text(
                     "Fetch models",
                     color = scheme.primary,

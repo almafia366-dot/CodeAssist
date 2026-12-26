@@ -3,6 +3,7 @@ package dev.ide.core.agent
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Base64
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
@@ -25,6 +26,7 @@ import kotlinx.serialization.json.put
  */
 internal class OpenCodeClient(
     private val baseUrl: String = DEFAULT_BASE_URL,
+    private val password: String = "",
     private val connectTimeoutMs: Int = 5_000,
     private val readTimeoutMs: Int = 600_000,
 ) {
@@ -129,6 +131,10 @@ internal class OpenCodeClient(
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             setRequestProperty("Accept", "application/json")
+            if (password.isNotBlank()) {
+                val credentials = "opencode:$password".toByteArray(StandardCharsets.UTF_8)
+                setRequestProperty("Authorization", "Basic ${Base64.getEncoder().encodeToString(credentials)}")
+            }
             if (body != null) {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
