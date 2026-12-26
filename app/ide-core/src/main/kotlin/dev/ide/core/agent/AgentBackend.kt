@@ -96,6 +96,7 @@ import kotlin.io.path.readText
 internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     private val transport = OkHttpLlmTransport()
+    private val openCode = OpenCodeClient()
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
      * ports; absent on desktop builds without Supabase and in tests, where the provider list is BYO-key only.
@@ -805,9 +806,12 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             apiKey = pref("gatewayKey").orEmpty(),
             backupKeys = backupKeys(GATEWAY),
         )
-        val configured = cfg.ready
+        val configured = cfg.ready || cfg.selectedId == OPENCODE
+        val openCodeProvider = UiAgentProvider(
+            OPENCODE, "OpenCode (local)", emptyList(), "",
+        )
         return UiAgentConfig(
-            providers = builtins + gateway,
+            providers = builtins + gateway + openCodeProvider,
             selectedProvider = cfg.selectedId,
             model = cfg.model,
             configured = configured,
@@ -851,6 +855,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     override fun selectProvider(id: String) {
         ctx.manager?.setPreference("settings.$AI_PAGE.provider", id)
         resetLoop()
+        if (id == OPENCODE) refreshModels()
     }
 
     override fun setProviderKey(providerId: String, key: String) {
@@ -1008,8 +1013,18 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
 
+    override suspend fun checkOpenCode(): Boolean = runCatching { openCode.health() }.getOrDefault(false)
+
     override fun refreshModels() {
         val cfg = resolveConfig()
+        if (cfg.selectedId == OPENCODE) {
+            scope.launch {
+                _models.value = runCatching { openCode.models() }
+                    .getOrDefault(emptyList())
+                    .map { UiAgentModel(it.id, it.name) }
+            }
+            return
+        }
         val provider = registry.provider(cfg.clientProviderId) ?: return
         val key = cfg.keys.firstOrNull().orEmpty()
         if (!cfg.ready) {
@@ -1094,7 +1109,13 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun stop() {
+        val openCodeSession = _chatState.value.sessionId
+            ?.takeIf { it.startsWith("opencode:") }
+            ?.removePrefix("opencode:")
         job?.cancel()
+        if (!openCodeSession.isNullOrBlank()) {
+            scope.launch { runCatching { openCode.abort(OpenCodeClient.Session(openCodeSession)) } }
+        }
         pendingPermission?.complete(false)
         finishStreaming()
     }
@@ -1177,6 +1198,10 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     override fun send(text: String) {
         if (text.isBlank() || _chatState.value.busy) return
+        if (selectedProviderId() == OPENCODE) {
+            sendOpenCode(text)
+            return
+        }
         val activeLoop = ensureLoop() ?: return
         val attachments = _chatState.value.pendingAttachments
         val sessionId = _chatState.value.sessionId ?: UUID.randomUUID().toString()
@@ -1201,7 +1226,87 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         }
     }
 
+    private fun sendOpenCode(text: String, appendUser: Boolean = true) {
+        val attachments = _chatState.value.pendingAttachments
+        val userId = msgIds.incrementAndGet()
+        val assistantId = msgIds.incrementAndGet()
+        _chatState.update {
+            it.copy(
+                messages = it.messages +
+                    (if (appendUser) listOf(UiAgentMessage(userId, UiAgentRole.USER, text, attachments = attachments)) else emptyList()) +
+                    UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
+                busy = true,
+                pendingAttachments = emptyList(),
+            )
+        }
+        job?.cancel()
+        job = scope.launch {
+            try {
+                val notes = pendingNotes.toList().also { pendingNotes.clear() }
+                val (prompt, images) = buildPrompt(text, attachments, notes)
+                if (images.isNotEmpty()) {
+                    throw IllegalStateException("Image attachments are not enabled for OpenCode yet.")
+                }
+                val storedId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }
+                val session = if (storedId != null) {
+                    OpenCodeClient.Session(storedId.removePrefix("opencode:"))
+                } else {
+                    openCode.createSession(text.take(80))
+                }
+                _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
+                val selectedModel = pref("model.$OPENCODE")
+                val modelParts = selectedModel?.split('/', limit = 2)
+                val reply = openCode.prompt(
+                    session,
+                    prompt,
+                    providerId = modelParts?.getOrNull(0),
+                    modelId = modelParts?.getOrNull(1),
+                )
+                _chatState.update { state ->
+                    state.copy(
+                        messages = state.messages.map { message ->
+                            if (message.id == assistantId) {
+                                message.copy(text = reply.text.ifBlank { "OpenCode returned an empty response." }, streaming = false)
+                            } else message
+                        },
+                        busy = false,
+                    )
+                }
+            } catch (e: CancellationException) {
+                _chatState.update { state ->
+                    state.copy(
+                        messages = state.messages.map { if (it.id == assistantId) it.copy(streaming = false) else it },
+                        busy = false,
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                val message = e.message ?: e.javaClass.simpleName
+                _chatState.update { state ->
+                    state.copy(
+                        messages = state.messages.map {
+                            if (it.id == assistantId) it.copy(text = "OpenCode: $message", streaming = false, isError = true, canRetry = true)
+                            else it
+                        },
+                        busy = false,
+                    )
+                }
+                log.warn("OpenCode request failed: $message")
+            }
+        }
+    }
+
     override fun retry() {
+        if (selectedProviderId() == OPENCODE) {
+            if (_chatState.value.busy) return
+            val lastPrompt = _chatState.value.messages.lastOrNull { it.role == UiAgentRole.USER }?.text ?: return
+            val lastAssistant = _chatState.value.messages.lastOrNull { it.role == UiAgentRole.ASSISTANT }
+            if (lastAssistant?.isError == true) {
+                _chatState.update { state -> state.copy(messages = state.messages.filterNot { it.id == lastAssistant.id }) }
+            }
+            sendOpenCode(lastPrompt, appendUser = false)
+            return
+        }
         if (_chatState.value.busy) return
         val activeLoop = ensureLoop() ?: return
         if (!activeLoop.canResume()) return
@@ -1799,6 +1904,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             "non-obvious a newcomer would trip over. Keep it concise and factual; if an AGENTS.md already " +
             "exists, improve it rather than replacing what is still accurate."
 
+        const val OPENCODE = "opencode"
         const val AI_PAGE = "ai"
         const val MODE_PREF = "agent.permissionMode"
         const val GATEWAY = "gateway"

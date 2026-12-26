@@ -31,6 +31,9 @@ interface AgentService {
      *  known models until a live list arrives. */
     val models: StateFlow<List<UiAgentModel>>
 
+    /** Check the locally running OpenCode server without using the built-in AI provider loop. */
+    suspend fun checkOpenCode(): Boolean = false
+
     /** Fetch the current provider's model list with the configured key. */
     fun refreshModels()
 
