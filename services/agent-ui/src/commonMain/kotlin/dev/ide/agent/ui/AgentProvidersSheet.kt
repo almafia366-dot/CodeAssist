@@ -362,7 +362,7 @@ private fun ProviderCard(
                     Text(
                         modelChoice.id + " · " + modelChoice.displayName,
                         modifier = Modifier.fillMaxWidth()
-                            .clickable { onSetOpenCodeModel(modelChoice.id) }
+                            .clickable { openCodeModel = modelChoice.id; onSetOpenCodeModel(modelChoice.id) }
                             .padding(4.dp),
                     )
                 }
