@@ -82,6 +82,46 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         request(OP_ABORT, payload)
     }
 
+    override suspend fun respondPermission(
+        sessionId: String,
+        permissionId: String,
+        response: String,
+        remember: Boolean,
+    ): Boolean {
+        require(response in setOf("once", "always", "reject")) { "Unknown permission response." }
+        val payload = buildJsonObject {
+            put("sessionId", sessionId)
+            put("permissionId", permissionId)
+            put("response", response)
+            put("remember", remember)
+        }
+        return request(OP_PERMISSION, payload).asObject()["accepted"]
+            ?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+    }
+
+    override suspend fun answerQuestion(
+        questionId: String,
+        directory: String,
+        answers: List<List<String>>,
+    ): Boolean {
+        val payload = buildJsonObject {
+            put("questionId", questionId)
+            put("directory", directory)
+            put("answers", JsonArray(answers.map { row -> JsonArray(row.map(::JsonPrimitive)) }))
+        }
+        return request(OP_ANSWER_QUESTION, payload).asObject()["accepted"]
+            ?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+    }
+
+    override suspend fun rejectQuestion(questionId: String, directory: String): Boolean {
+        val payload = buildJsonObject {
+            put("questionId", questionId)
+            put("directory", directory)
+        }
+        return request(OP_REJECT_QUESTION, payload).asObject()["accepted"]
+            ?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+    }
+
     override suspend fun prompt(
         session: AndiCodeBridge.Session,
         text: String,
@@ -262,6 +302,9 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         const val OP_MODELS = "models"
         const val OP_CREATE_SESSION = "create_session"
         const val OP_ABORT = "abort"
+        const val OP_PERMISSION = "permission"
+        const val OP_ANSWER_QUESTION = "answer_question"
+        const val OP_REJECT_QUESTION = "reject_question"
         const val OP_PROMPT = "prompt"
         const val REQUEST_TIMEOUT_MS = 30_000L
         const val PROMPT_TIMEOUT_MS = 10 * 60 * 1000L
