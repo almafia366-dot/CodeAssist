@@ -29,6 +29,9 @@ interface AndiCodeBridge {
     suspend fun models(): List<ModelChoice>
     suspend fun createSession(directory: String, title: String?): Session
     suspend fun abort(session: Session)
+    suspend fun respondPermission(sessionId: String, permissionId: String, response: String, remember: Boolean): Boolean
+    suspend fun answerQuestion(questionId: String, directory: String, answers: List<List<String>>): Boolean
+    suspend fun rejectQuestion(questionId: String, directory: String): Boolean
     suspend fun prompt(session: Session, text: String, providerId: String?, modelId: String?, agent: String?, onEvent: (JsonObject) -> Unit = {}): Reply
 }
 
@@ -117,6 +120,18 @@ internal class OpenCodeClient(
             request("POST", sessionPath(session, "abort"))
         }
     }
+
+    suspend fun respondPermission(sessionId: String, permissionId: String, response: String, remember: Boolean): Boolean =
+        bridge?.respondPermission(sessionId, permissionId, response, remember)
+            ?: throw IOException("Permission decisions require the authenticated AndiCode bridge.")
+
+    suspend fun answerQuestion(questionId: String, directory: String, answers: List<List<String>>): Boolean =
+        bridge?.answerQuestion(questionId, directory, answers)
+            ?: throw IOException("Question answers require the authenticated AndiCode bridge.")
+
+    suspend fun rejectQuestion(questionId: String, directory: String): Boolean =
+        bridge?.rejectQuestion(questionId, directory)
+            ?: throw IOException("Question rejection requires the authenticated AndiCode bridge.")
 
     /**
      * Submit a text turn and wait for the complete assistant response. Streaming is a separate
