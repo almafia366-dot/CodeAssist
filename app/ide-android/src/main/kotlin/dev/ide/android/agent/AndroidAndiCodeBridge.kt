@@ -88,6 +88,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         providerId: String?,
         modelId: String?,
         agent: String?,
+        onEvent: (JsonObject) -> Unit,
     ): AndiCodeBridge.Reply {
         require(text.isNotBlank()) { "Message cannot be empty." }
         val payload = buildJsonObject {
@@ -98,7 +99,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
             modelId?.let { put("modelId", it) }
             agent?.let { put("agent", it) }
         }
-        val value = request(OP_PROMPT, payload, timeoutMs = PROMPT_TIMEOUT_MS)
+        val value = request(OP_PROMPT, payload, timeoutMs = PROMPT_TIMEOUT_MS, onEvent = onEvent)
         val parts = value.asObject()["parts"] as? JsonArray ?: JsonArray(emptyList())
         val answer = parts.mapNotNull { part ->
             val obj = part.asObject()
@@ -113,6 +114,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         operation: String,
         payload: JsonElement? = null,
         timeoutMs: Long = REQUEST_TIMEOUT_MS,
+        onEvent: ((JsonObject) -> Unit)? = null,
     ): JsonElement = withTimeout(timeoutMs) {
         suspendCancellableCoroutine { continuation ->
             val requestId = UUID.randomUUID().toString()
@@ -128,7 +130,14 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                     }
                     val remote = Messenger(binder)
                     val replyMessenger = Messenger(Handler(Looper.getMainLooper()) { incoming ->
-                        if (incoming.what == MSG_EVENT) return@Handler true
+                        if (incoming.what == MSG_EVENT) {
+                            if (incoming.data.getString(KEY_REQUEST_ID) == requestId && onEvent != null) {
+                                val rawEvent = incoming.data.getString(KEY_PAYLOAD).orEmpty()
+                                runCatching { json.parseToJsonElement(rawEvent) as? JsonObject }
+                                    .getOrNull()?.let { event -> runCatching { onEvent(event) } }
+                            }
+                            return@Handler true
+                        }
                         if (incoming.what != MSG_RESPONSE ||
                             incoming.data.getString(KEY_REQUEST_ID) != requestId
                         ) return@Handler true
