@@ -1302,7 +1302,23 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     client.createSession(root, "CodeAssist")
                 }
                 _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
-                val reply = client.prompt(session, text, selected[0], selected[1])
+                val reply = client.prompt(session, text, selected[0], selected[1], onEvent = { event ->
+                    val type = event["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val payload = event["payload"] as? kotlinx.serialization.json.JsonObject
+                    val status = when (type) {
+                        "message_part_delta", "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
+                        "permission_asked" -> "AndiCode is waiting for tool approval in AndiCode."
+                        "question_asked" -> "AndiCode is waiting for an answer in AndiCode."
+                        "session_status_changed" -> when (payload?.get("status")?.jsonPrimitive?.contentOrNull) {
+                            "busy" -> "AndiCode is working on the project…"
+                            "idle" -> "AndiCode is finishing the response…"
+                            else -> null
+                        }
+                        "session_error" -> "AndiCode reported an execution error."
+                        else -> null
+                    }
+                    if (status != null) mutateAssistant(assistantId) { it.copy(text = status, streaming = true) }
+                })
                 ctx.bumpFileSystemEpoch()
                 mutateAssistant(assistantId) {
                     it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
