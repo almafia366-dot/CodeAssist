@@ -1303,13 +1303,13 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 }
                 _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
                 val reply = client.prompt(session, text, selected[0], selected[1], onEvent = { event ->
-                    val type = event["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val type = event["type"]?.toString()?.trim('"').orEmpty()
                     val payload = event["payload"] as? kotlinx.serialization.json.JsonObject
                     val status = when (type) {
                         "message_part_delta", "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
                         "permission_asked" -> "AndiCode is waiting for tool approval in AndiCode."
                         "question_asked" -> "AndiCode is waiting for an answer in AndiCode."
-                        "session_status_changed" -> when (payload?.get("status")?.jsonPrimitive?.contentOrNull) {
+                        "session_status_changed" -> when (payload?.get("status")?.toString()?.trim('"')) {
                             "busy" -> "AndiCode is working on the project…"
                             "idle" -> "AndiCode is finishing the response…"
                             else -> null
