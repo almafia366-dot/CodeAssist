@@ -29,7 +29,7 @@ interface AndiCodeBridge {
     suspend fun models(): List<ModelChoice>
     suspend fun createSession(directory: String, title: String?): Session
     suspend fun abort(session: Session)
-    suspend fun prompt(session: Session, text: String, providerId: String?, modelId: String?, agent: String?): Reply
+    suspend fun prompt(session: Session, text: String, providerId: String?, modelId: String?, agent: String?, onEvent: (JsonObject) -> Unit = {}): Reply
 }
 
 /**
@@ -128,11 +128,12 @@ internal class OpenCodeClient(
         providerId: String? = null,
         modelId: String? = null,
         agent: String? = null,
+        onEvent: (JsonObject) -> Unit = {},
     ): Reply {
         require(text.isNotBlank()) { "Message cannot be empty." }
         bridge?.let {
             val bridgeSession = AndiCodeBridge.Session(session.id, session.directory)
-            val reply = it.prompt(bridgeSession, text, providerId, modelId, agent)
+            val reply = it.prompt(bridgeSession, text, providerId, modelId, agent, onEvent)
             return Reply(
                 reply.text,
                 runCatching { Json.parseToJsonElement(reply.rawJson).jsonObject }.getOrDefault(JsonObject(emptyMap())),
