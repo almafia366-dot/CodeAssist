@@ -216,6 +216,15 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     @Volatile
     private var pendingQuestion: CompletableDeferred<List<List<String>>?>? = null
+    private data class PendingAndiCodeQuestion(val uiId: Int, val requestId: String, val directory: String)
+    private data class PendingAndiCodePermission(
+        val uiId: Int,
+        val sessionId: String,
+        val requestId: String,
+        val canAlwaysAllow: Boolean,
+    )
+    @Volatile private var pendingAndiCodeQuestion: PendingAndiCodeQuestion? = null
+    @Volatile private var pendingAndiCodePermission: PendingAndiCodePermission? = null
     private val questionIds = AtomicInteger()
 
     /** Waits like the permission gate: Stop cancels the turn, and the `finally` takes the card down. */
@@ -241,6 +250,21 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun answerQuestion(id: Int, answers: List<List<String>>?) {
+        val bridgeQuestion = pendingAndiCodeQuestion
+        if (bridgeQuestion?.uiId == id) {
+            pendingAndiCodeQuestion = null
+            _questionRequest.value = null
+            scope.launch {
+                runCatching {
+                    if (answers == null) {
+                        openCode.rejectQuestion(bridgeQuestion.requestId, bridgeQuestion.directory)
+                    } else {
+                        openCode.answerQuestion(bridgeQuestion.requestId, bridgeQuestion.directory, answers)
+                    }
+                }.onFailure { appendError("Could not send the answer to AndiCode: ${it.message ?: "bridge request failed"}") }
+            }
+            return
+        }
         if (_questionRequest.value?.id == id) pendingQuestion?.complete(answers)
     }
 
@@ -1101,6 +1125,27 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun answerPermission(id: Int, decision: UiAgentPermissionDecision) {
+        val bridgePermission = pendingAndiCodePermission
+        if (bridgePermission?.uiId == id) {
+            pendingAndiCodePermission = null
+            _permissionRequest.value = null
+            val response = when (decision) {
+                UiAgentPermissionDecision.DENY -> "reject"
+                UiAgentPermissionDecision.ALLOW_ONCE -> "once"
+                UiAgentPermissionDecision.ALLOW_SESSION -> if (bridgePermission.canAlwaysAllow) "always" else "once"
+            }
+            scope.launch {
+                runCatching {
+                    openCode.respondPermission(
+                        bridgePermission.sessionId,
+                        bridgePermission.requestId,
+                        response,
+                        remember = decision == UiAgentPermissionDecision.ALLOW_SESSION && bridgePermission.canAlwaysAllow,
+                    )
+                }.onFailure { appendError("Could not send the permission decision to AndiCode: ${it.message ?: "bridge request failed"}") }
+            }
+            return
+        }
         when (decision) {
             UiAgentPermissionDecision.DENY -> pendingPermission?.complete(false)
             UiAgentPermissionDecision.ALLOW_ONCE -> pendingPermission?.complete(true)
@@ -1131,6 +1176,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         sessionAllowAll = false
         _permissionRequest.value = null
         _questionRequest.value = null
+        pendingAndiCodePermission = null
+        pendingAndiCodeQuestion = null
         _chatState.value = UiAgentChatState()
     }
 
@@ -1151,6 +1198,16 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             }
         }
         pendingPermission?.complete(false)
+        pendingAndiCodePermission?.let { pending ->
+            pendingAndiCodePermission = null
+            _permissionRequest.value = null
+            scope.launch { runCatching { openCode.respondPermission(pending.sessionId, pending.requestId, "reject", false) } }
+        }
+        pendingAndiCodeQuestion?.let { pending ->
+            pendingAndiCodeQuestion = null
+            _questionRequest.value = null
+            scope.launch { runCatching { openCode.rejectQuestion(pending.requestId, pending.directory) } }
+        }
         finishStreaming()
     }
 
@@ -1305,6 +1362,61 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 val reply = client.prompt(session, text, selected[0], selected[1], onEvent = { event ->
                     val type = event["type"]?.toString()?.trim('"').orEmpty()
                     val payload = event["payload"] as? kotlinx.serialization.json.JsonObject
+                    when (type) {
+                        "permission_asked" -> {
+                            val request = payload
+                            val requestId = request?.get("id")?.toString()?.trim('"').orEmpty()
+                            if (request != null && requestId.isNotBlank()) {
+                                val uiId = permIds.incrementAndGet()
+                                val permission = request["permission"]?.toString()?.trim('"').orEmpty().ifBlank { "tool" }
+                                val patterns = (request["patterns"] as? kotlinx.serialization.json.JsonArray)
+                                    ?.map { it.toString().trim('"') }.orEmpty()
+                                val canAlways = request["canAlwaysAllow"]?.toString()?.toBooleanStrictOrNull() ?: true
+                                pendingAndiCodePermission = PendingAndiCodePermission(uiId, session.id, requestId, canAlways)
+                                _permissionRequest.value = UiAgentPermissionRequest(
+                                    uiId,
+                                    permission,
+                                    "AndiCode requests permission for: $permission",
+                                    patterns.joinToString("\\n").ifBlank { null },
+                                )
+                            }
+                        }
+                        "question_asked" -> {
+                            val request = payload
+                            val requestId = request?.get("id")?.toString()?.trim('"').orEmpty()
+                            val rawQuestions = request?.get("questions") as? kotlinx.serialization.json.JsonArray
+                            if (request != null && requestId.isNotBlank() && rawQuestions != null) {
+                                val questions = rawQuestions.mapNotNull { raw ->
+                                    val item = raw as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                                    val prompt = item["question"]?.toString()?.trim('"').orEmpty()
+                                    if (prompt.isBlank()) return@mapNotNull null
+                                    val options = (item["options"] as? kotlinx.serialization.json.JsonArray)
+                                        ?.mapNotNull { optionRaw ->
+                                            val option = optionRaw as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                                            val label = option["label"]?.toString()?.trim('"').orEmpty()
+                                            if (label.isBlank()) null else dev.ide.ui.backend.UiAgentQuestionOption(
+                                                label,
+                                                option["description"]?.toString()?.trim('"').orEmpty(),
+                                            )
+                                        }.orEmpty()
+                                    dev.ide.ui.backend.UiAgentQuestion(
+                                        prompt,
+                                        item["header"]?.toString()?.trim('"').orEmpty(),
+                                        options,
+                                        item["multiple"]?.toString()?.toBooleanStrictOrNull() ?: false,
+                                    )
+                                }
+                                if (questions.isNotEmpty()) {
+                                    val uiId = questionIds.incrementAndGet()
+                                    val directory = request["directory"]?.toString()?.trim('"')
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: root.toAbsolutePath().normalize().toString()
+                                    pendingAndiCodeQuestion = PendingAndiCodeQuestion(uiId, requestId, directory)
+                                    _questionRequest.value = dev.ide.ui.backend.UiAgentQuestionRequest(uiId, questions)
+                                }
+                            }
+                        }
+                    }
                     val status = when (type) {
                         "message_part_delta", "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
                         "permission_asked" -> "AndiCode is waiting for tool approval in AndiCode."
