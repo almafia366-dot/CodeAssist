@@ -1377,7 +1377,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                                     uiId,
                                     permission,
                                     "AndiCode requests permission for: $permission",
-                                    patterns.joinToString("\\n").ifBlank { null },
+                                    patterns.joinToString("\n").ifBlank { null },
                                 )
                             }
                         }
