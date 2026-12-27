@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.content.pm.PackageManager
 import dev.ide.android.AndroidIde
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,8 +89,15 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
 
     private fun requireAuthorizedCaller() {
         val uid = Binder.getCallingUid()
-        val packages = context?.packageManager?.getPackagesForUid(uid).orEmpty()
-        check(ANDICODE_PACKAGE in packages) { "Only AndiCode may access the CodeAssist workspace bridge." }
+        val appContext = requireNotNull(context)
+        val packageManager = appContext.packageManager
+        val packages = packageManager.getPackagesForUid(uid).orEmpty()
+        val signaturesMatch =
+            packageManager.checkSignatures(appContext.packageName, ANDICODE_PACKAGE) ==
+                PackageManager.SIGNATURE_MATCH
+        check(isTrustedAndiCodeCaller(packages.toSet(), signaturesMatch)) {
+            "Only the trusted AndiCode signing identity may access the CodeAssist workspace bridge."
+        }
     }
 
     private fun resolveProjectRoot(raw: String?): File {
@@ -165,3 +173,9 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         )
     }
 }
+
+
+internal fun isTrustedAndiCodeCaller(
+    uidPackages: Set<String>,
+    signaturesMatch: Boolean,
+): Boolean = "com.yugahashimoto.andcode" in uidPackages && signaturesMatch
