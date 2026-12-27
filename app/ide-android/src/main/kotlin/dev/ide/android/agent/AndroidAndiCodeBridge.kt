@@ -134,7 +134,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                             if (incoming.data.getString(KEY_REQUEST_ID) == requestId && onEvent != null) {
                                 val rawEvent = incoming.data.getString(KEY_PAYLOAD).orEmpty()
                                 runCatching { json.parseToJsonElement(rawEvent) as? JsonObject }
-                                    .getOrNull()?.let { event -> runCatching { onEvent(event) } }
+                                    .getOrNull()?.let { event -> runCatching { onEvent(normalizeEvent(event)) } }
                             }
                             return@Handler true
                         }
@@ -213,6 +213,34 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                     runCatching { appContext.unbindService(connection) }
                 }
             }
+        }
+    }
+
+    /** Translate the service's dotted event names into the stable shape consumed by AgentBackend. */
+    private fun normalizeEvent(event: JsonObject): JsonObject {
+        val type = event["type"]?.jsonPrimitive?.contentOrNull
+        return when (type) {
+            "message.part.delta" -> buildJsonObject {
+                put("type", "message_part_delta")
+                put("payload", event)
+            }
+            "message.updated" -> buildJsonObject {
+                put("type", "message_updated")
+                put("payload", event)
+            }
+            "session.idle" -> buildJsonObject {
+                put("type", "session_status_changed")
+                put("payload", buildJsonObject { put("status", "idle") })
+            }
+            "permission.asked" -> buildJsonObject {
+                put("type", "permission_asked")
+                put("payload", event["request"] ?: event)
+            }
+            "question.asked" -> buildJsonObject {
+                put("type", "question_asked")
+                put("payload", event["request"] ?: event)
+            }
+            else -> event
         }
     }
 
