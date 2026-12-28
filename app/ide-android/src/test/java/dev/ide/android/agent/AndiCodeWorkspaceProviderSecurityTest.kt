@@ -7,7 +7,7 @@ import org.junit.Test
 class AndiCodeWorkspaceProviderSecurityTest {
     @Test
     fun `accepts only the AndiCode package with the pinned certificate`() {
-        val certificate = "9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9"
+        val certificate = "9e1a97023fe651a1168a067f40d8a29ccdf82b5072f6515739ad5c3466526a71"
         assertTrue(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.yugahashimoto.andcode"),
@@ -21,7 +21,7 @@ class AndiCodeWorkspaceProviderSecurityTest {
         assertFalse(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.example.untrusted"),
-                certificateSha256 = setOf("9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9"),
+                certificateSha256 = setOf("9e1a97023fe651a1168a067f40d8a29ccdf82b5072f6515739ad5c3466526a71"),
             ),
         )
     }
