@@ -1425,7 +1425,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                             "busy" -> "AndiCode is working on the project…"
                             "idle" -> "AndiCode is finishing the response…"
                             "retry" -> {
-                                val reason = (payload["retry"] as? kotlinx.serialization.json.JsonObject)
+                                val reason = (payload?.get("retry") as? kotlinx.serialization.json.JsonObject)
                                     ?.get("message")?.toString()?.trim('"')?.takeIf(String::isNotBlank)
                                 reason?.let { "AndiCode is retrying: $it" } ?: "AndiCode is retrying the model request…"
                             }
