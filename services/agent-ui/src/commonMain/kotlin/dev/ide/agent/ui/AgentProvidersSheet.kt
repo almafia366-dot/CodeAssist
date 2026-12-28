@@ -119,6 +119,7 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
     var cfg by remember { mutableStateOf(backend.agent.config()) }
     val signIn by backend.agent.openRouterSignIn.collectAsState()
     val freeAi by backend.agent.freeAi.collectAsState()
+    val liveModels by backend.agent.models.collectAsState()
     // The sign-in saved a key and switched provider/model behind this page's back; re-read it.
     LaunchedEffect(signIn) { if (signIn is UiOpenRouterSignIn.Connected) cfg = backend.agent.config() }
     LaunchedEffect(freeAi.signedIn) { cfg = backend.agent.config() }
@@ -152,7 +153,7 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                     Text(stringResource(Res.string.chat_providers_subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     cfg.providers.filter { it.id != FREE_AI_PROVIDER }.forEach { provider ->
                         ProviderCard(
-                            provider = provider,
+                            provider = if (provider.id == "opencode") provider.copy(models = liveModels) else provider,
                             selected = provider.id == cfg.selectedProvider,
                             expanded = expanded == provider.id,
                             onToggle = { expanded = if (expanded == provider.id) null else provider.id },
@@ -164,6 +165,11 @@ internal fun AgentProvidersPage(backend: IdeBackend, onClose: () -> Unit) {
                             onSetBackupKeys = { backend.agent.setProviderBackupKeys(provider.id, it) },
                             onSetGateway = { url, model, ca -> backend.agent.setGateway(url, model, ca) },
                             onFetchGatewayModels = { backend.agent.fetchGatewayModels() },
+                            openCodeServerUrl = backend.agent.openCodeServerUrl(),
+                            onSetOpenCodeServerUrl = { backend.agent.setOpenCodeServerUrl(it) },
+                            onCheckOpenCode = { backend.agent.checkOpenCode() },
+                            onRefreshOpenCodeModels = { backend.agent.refreshModels() },
+                            onSetOpenCodeModel = { backend.agent.setModel(it) },
                             signIn = if (provider.id == OPENROUTER && backend.agent.openRouterSignInSupported()) {
                                 { OpenRouterSignInBlock(backend, signIn) }
                             } else {
@@ -232,10 +238,16 @@ private fun ProviderCard(
     onFetchGatewayModels: suspend () -> List<UiAgentModel>?,
     /** A browser sign-in offered above the key field (OpenRouter), or null. */
     signIn: (@Composable () -> Unit)? = null,
+    openCodeServerUrl: String = "",
+    onSetOpenCodeServerUrl: (String) -> Unit = {},
+    onCheckOpenCode: suspend () -> Boolean = { false },
+    onRefreshOpenCodeModels: () -> Unit = {},
+    onSetOpenCodeModel: (String) -> Unit = {},
 ) {
     val isGateway = provider.id == "gateway"
-    // CodeAssist Free AI runs on the store sign-in, not a key: its card shows the wallet instead of key fields.
-    val keyless = provider.id == FREE_AI_PROVIDER
+    val isOpenCode = provider.id == "opencode"
+    // CodeAssist Free AI and OpenCode do not use a provider API-key field.
+    val keyless = provider.id == FREE_AI_PROVIDER || isOpenCode
     // Keyed on the stored key too: a browser sign-in replaces it while the sheet is open.
     var key by remember(provider.id, provider.apiKey) { mutableStateOf(provider.apiKey) }
     var backups by remember(provider.id) { mutableStateOf(provider.backupKeys) }
@@ -243,7 +255,15 @@ private fun ProviderCard(
     var model by remember(provider.id) { mutableStateOf(gatewayModel) }
     var caCert by remember(provider.id) { mutableStateOf(gatewayCaCert) }
     // A gateway is often a local server that takes no key, so its URL alone makes it usable.
-    val hasKey = if (isGateway) baseUrl.isNotBlank() else key.isNotBlank() || backups.any { it.isNotBlank() }
+    var openCodeUrl by remember(provider.id, openCodeServerUrl) { mutableStateOf(oneLine(openCodeServerUrl)) }
+    var openCodeStatus by remember(provider.id, openCodeServerUrl) { mutableStateOf<Boolean?>(null) }
+    var checkingOpenCode by remember { mutableStateOf(false) }
+    val cardScope = rememberCoroutineScope()
+    val hasKey = when {
+        isGateway -> baseUrl.isNotBlank()
+        isOpenCode -> openCodeUrl.isNotBlank()
+        else -> key.isNotBlank() || backups.any { it.isNotBlank() }
+    }
     val shape = RoundedCornerShape(Ca.radius.md)
     val scheme = MaterialTheme.colorScheme
     // A selected card is a tonal container, so its text and its radio dot take the container's own content
@@ -297,6 +317,42 @@ private fun ProviderCard(
                     )
                 }
                 BackupKeys(backups) { backups = it; onSetBackupKeys(it) }
+            }
+            if (isOpenCode) {
+                PlainField(openCodeUrl, "OpenCode server URL") {
+                    openCodeUrl = oneLine(it)
+                    openCodeStatus = null
+                    onSetOpenCodeServerUrl(openCodeUrl)
+                }
+                Text(
+                    if (checkingOpenCode) "Checking…" else "Test connection",
+                    color = scheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.clickable(enabled = !checkingOpenCode) {
+                        onSetOpenCodeServerUrl(openCodeUrl)
+                        checkingOpenCode = true
+                        cardScope.launch {
+                            openCodeStatus = runCatching { onCheckOpenCode() }.getOrDefault(false)
+                            checkingOpenCode = false
+                        }
+                    }.padding(6.dp),
+                )
+                if (openCodeStatus == true) Text("OpenCode connected.", color = scheme.tertiary)
+                if (openCodeStatus == false) Text("OpenCode connection failed.", color = scheme.error)
+                PlainField(provider.defaultModel, "Model ID (provider/model)") { onSetOpenCodeModel(it) }
+                Text(
+                    "Fetch models",
+                    color = scheme.primary,
+                    modifier = Modifier.clickable { onRefreshOpenCodeModels() }.padding(6.dp),
+                )
+                provider.models.forEach { modelChoice ->
+                    Text(
+                        modelChoice.id + " · " + modelChoice.displayName,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable { onSetOpenCodeModel(modelChoice.id) }
+                            .padding(4.dp),
+                    )
+                }
             }
             if (isGateway) {
                 // A single-line field shows only the first line of a multi-line paste, so a pasted "URL + key" block
