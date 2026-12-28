@@ -287,10 +287,18 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                     event["retry"]?.let { put("retry", it) }
                 })
             }
-            "session.error" -> buildJsonObject {
-                put("type", "session_error")
-                put("payload", event)
-            }
+            "session.error" ->
+                if (event["isAbort"]?.toString()?.trim('"') == "true") {
+                    buildJsonObject {
+                        put("type", "session_status_changed")
+                        put("payload", buildJsonObject { put("status", "idle") })
+                    }
+                } else {
+                    buildJsonObject {
+                        put("type", "session_error")
+                        put("payload", event)
+                    }
+                }
             "permission.asked" -> buildJsonObject {
                 put("type", "permission_asked")
                 put("payload", event["request"] ?: event)
