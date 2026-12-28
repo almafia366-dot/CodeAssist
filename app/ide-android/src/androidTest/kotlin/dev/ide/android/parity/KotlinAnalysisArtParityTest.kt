@@ -4,6 +4,8 @@
 package dev.ide.android.parity
 
 import android.content.res.AssetManager
+import android.os.Build
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.ide.lang.kotlin.parity.KotlinAnalysisDigest
@@ -13,9 +15,11 @@ import dev.ide.vfs.local.LocalFileSystem
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * The Kotlin front end produces the same analysis on ART as it does on the JVM.
@@ -43,6 +47,80 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class KotlinAnalysisArtParityTest {
+
+
+    /**
+     * Characterizes the actual execution host before attempting to run Gradle on Android.
+     *
+     * ART can execute dex bytecode and fork other ART VMs (the R8/Kotlin compiler path), but that is not
+     * evidence of a standard JVM/JDK capable of hosting Gradle + AGP. Record the runtime identity, JDK
+     * layout, and any discoverable java launchers. If a launcher exists, actually invoke `java -version`
+     * with a hard timeout and record its exit/output. This is diagnostic evidence, not a fake Gradle test.
+     */
+    @Test
+    fun recordsAndroidGradleJvmHostCapabilities() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val javaHome = System.getProperty("java.home").orEmpty()
+        val vmName = System.getProperty("java.vm.name").orEmpty()
+        val runtimeName = System.getProperty("java.runtime.name").orEmpty()
+        val runtimeVersion = System.getProperty("java.runtime.version").orEmpty()
+        val vmVersion = System.getProperty("java.vm.version").orEmpty()
+        val specification = System.getProperty("java.specification.version").orEmpty()
+        val arch = System.getProperty("os.arch").orEmpty()
+
+        val candidates = linkedSetOf(
+            File(javaHome, "bin/java"),
+            File(context.applicationInfo.nativeLibraryDir, "java"),
+            File(context.filesDir, "jvm/bin/java"),
+            File(context.noBackupFilesDir, "jvm/bin/java"),
+            File("/system/bin/java"),
+            File("/system/xbin/java"),
+        )
+        val jdkMarkers = listOf(
+            File(javaHome, "jmods"),
+            File(javaHome, "lib/modules"),
+            File(javaHome, "bin/javac"),
+            File(javaHome, "bin/jlink"),
+        )
+        val available = candidates.filter { it.isFile && it.canExecute() }
+        val report = buildString {
+            appendLine("sdk=${Build.VERSION.SDK_INT}")
+            appendLine("abi=$arch")
+            appendLine("vm.name=$vmName")
+            appendLine("vm.version=$vmVersion")
+            appendLine("runtime.name=$runtimeName")
+            appendLine("runtime.version=$runtimeVersion")
+            appendLine("java.specification.version=$specification")
+            appendLine("java.home=$javaHome")
+            appendLine("JAVA_HOME=${System.getenv("JAVA_HOME").orEmpty()}")
+            appendLine("jdk.markers=${jdkMarkers.filter { it.exists() }.joinToString()}")
+            appendLine("java.launchers=${available.joinToString()}")
+        }
+        Log.i("GradleJvmHostProbe", report)
+        println(report)
+
+        // If a standalone JVM launcher is present, prove it starts; mere file existence is insufficient.
+        for (launcher in available) {
+            val output = File(context.cacheDir, "gradle-jvm-probe-${launcher.parentFile?.name}.txt")
+            val process = try {
+                ProcessBuilder(launcher.absolutePath, "-version")
+                    .redirectErrorStream(true)
+                    .redirectOutput(output)
+                    .start()
+            } catch (error: Exception) {
+                Log.w("GradleJvmHostProbe", "launcher failed to start: $launcher", error)
+                continue
+            }
+            val finished = process.waitFor(10, TimeUnit.SECONDS)
+            if (!finished) process.destroyForcibly()
+            val details = "launcher=$launcher finished=$finished exit=${if (finished) process.exitValue() else "timeout"} output=${output.takeIf { it.isFile }?.readText().orEmpty()}"
+            Log.i("GradleJvmHostProbe", details)
+            println(details)
+        }
+
+        assertTrue("Android runtime identity was empty; probe could not classify the host.\n$report", vmName.isNotBlank())
+    }
 
     /** The INSTRUMENTATION context: the corpus is an asset of the test APK, not of the app under test. */
     private val assets: AssetManager

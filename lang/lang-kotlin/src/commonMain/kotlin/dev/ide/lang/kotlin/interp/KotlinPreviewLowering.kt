@@ -132,11 +132,32 @@ class KotlinPreviewLowering(
         }
     }
 
+    /**
+     * Resolve a class declaration across source sets. The symbol index intentionally exposes one winner per FQN,
+     * but KMP has both an `expect` declaration and one or more `actual` declarations with that same FQN.
+     * Preview execution needs the implementation with bodies, never the expect contract.
+     */
+    private fun sourceFileDeclaringType(fqn: String): KotlinSymbolService.PreviewSourceFile? {
+        val candidates = service.sourceFilesDeclaringType(fqn)
+        if (candidates.isEmpty()) return null
+        val simple = fqn.substringAfterLast('.')
+        fun declaration(candidate: KotlinSymbolService.PreviewSourceFile): KtClass? {
+            val parsed = parseDependency(candidate) ?: return null
+            return parsed.ktFile.declarations.filterIsInstance<KtClass>()
+                .firstOrNull { it.fqName?.asString() == fqn || it.name == simple }
+        }
+        return candidates.firstOrNull { candidate ->
+            declaration(candidate)?.hasModifier(KtTokens.ACTUAL_KEYWORD) == true
+        } ?: candidates.firstOrNull { candidate ->
+            declaration(candidate)?.hasModifier(KtTokens.EXPECT_KEYWORD) != true
+        } ?: candidates.first()
+    }
+
     /** This module's [PreviewDeclProvider]: resolves + lowers a reached type/function declared in THIS module
      *  (via its [KotlinSymbolService]) — eager compat form of [lazyDeclProvider]. */
     fun declProvider(): PreviewDeclProvider = object : PreviewDeclProvider {
         override fun fileDeclaringType(fqn: String): PreviewFileModel? =
-            service.sourceFileDeclaringType(fqn)?.let(::loweredFile)
+            sourceFileDeclaringType(fqn)?.let(::loweredFile)
 
         override fun filesDeclaringFunction(name: String): List<PreviewFileModel> =
             service.sourceFilesDeclaringFunction(name).mapNotNull(::loweredFile)
@@ -146,7 +167,7 @@ class KotlinPreviewLowering(
      *  builds its own ownership-routed provider in `ComposePreviewService` instead. */
     fun lazyDeclProvider(): LazyPreviewDeclProvider = object : LazyPreviewDeclProvider {
         override fun fileDeclaringType(fqn: String): PreviewLazyFile? =
-            service.sourceFileDeclaringType(fqn)?.let(::lazyFile)
+            sourceFileDeclaringType(fqn)?.let(::lazyFile)
 
         override fun filesDeclaringFunction(name: String): List<PreviewLazyFile> =
             service.sourceFilesDeclaringFunction(name).mapNotNull(::lazyFile)
