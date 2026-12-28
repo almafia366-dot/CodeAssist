@@ -804,14 +804,19 @@ android {
             }
         }
 
-        val developmentPath = signingValue("storeFile", "DEVELOPMENT_STORE_FILE", "DEVELOPMENT_STORE_FILE")
+        // Development signing deliberately ignores keystore.properties, which may contain a
+        // production identity. It can only be supplied through DEVELOPMENT_* Gradle properties/env.
+        fun developmentValue(prop: String, env: String): String? =
+            (findProperty(prop) as String?) ?: System.getenv(env)
+
+        val developmentPath = developmentValue("DEVELOPMENT_STORE_FILE", "DEVELOPMENT_STORE_FILE")
         val developmentFile = developmentPath?.let { rootProject.file(it) }
         if (developmentFile != null && developmentFile.exists()) {
             create("development") {
                 storeFile = developmentFile
-                storePassword = signingValue("storePassword", "DEVELOPMENT_STORE_PASSWORD", "DEVELOPMENT_STORE_PASSWORD")
-                keyAlias = signingValue("keyAlias", "DEVELOPMENT_KEY_ALIAS", "DEVELOPMENT_KEY_ALIAS")
-                keyPassword = signingValue("keyPassword", "DEVELOPMENT_KEY_PASSWORD", "DEVELOPMENT_KEY_PASSWORD")
+                storePassword = developmentValue("DEVELOPMENT_STORE_PASSWORD", "DEVELOPMENT_STORE_PASSWORD")
+                keyAlias = developmentValue("DEVELOPMENT_KEY_ALIAS", "DEVELOPMENT_KEY_ALIAS")
+                keyPassword = developmentValue("DEVELOPMENT_KEY_PASSWORD", "DEVELOPMENT_KEY_PASSWORD")
             }
         }
     }
