@@ -37,11 +37,11 @@ class AndiCodeWorkspaceProviderSecurityTest {
     }
 
     @Test
-    fun `rejects shared uid containing AndiCode when signatures do not match`() {
+    fun `rejects shared uid containing AndiCode when certificate is not pinned`() {
         assertFalse(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.yugahashimoto.andcode", "com.example.other"),
-                signaturesMatch = false,
+                certificateSha256 = setOf("00".repeat(32)),
             ),
         )
     }
