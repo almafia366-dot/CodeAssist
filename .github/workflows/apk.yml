@@ -129,6 +129,56 @@ jobs:
           test "$VERSION_CODE" -ge 154
           echo "Verified package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT"
 
+
+      # The installed baseline is the stable debug identity, not the separate release/profile key.
+      # Keep producing this exact signing identity so the APK can update the existing installation.
+      - name: Restore stable CodeAssist debug signing identity
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          install -m 600 app/ide-android/src/main/assets/debug.keystore "$HOME/.android/debug.keystore"
+          ACTUAL_DEBUG_CERT="$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha256sum | awk '{print $1}')"
+          EXPECTED_DEBUG_CERT="dd2928cff368e4ff2d61368095bb5cf3174449fdb20df67d5196d12edf1731de"
+          if [ "$ACTUAL_DEBUG_CERT" != "$EXPECTED_DEBUG_CERT" ]; then
+            echo "::error::Stable CodeAssist debug certificate changed. Refusing to build an update APK."
+            exit 1
+          fi
+          echo "Stable installed-app debug signing identity verified: $ACTUAL_DEBUG_CERT"
+
+      - name: Build stable-signature debug update APK
+        run: ./gradlew :ide-android:assembleDebug --console=plain --stacktrace
+
+      - name: Verify installable debug update APK
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
+          APKANALYZER="$SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer"
+          if [ ! -x "$APKANALYZER" ]; then
+            APKANALYZER="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer -perm -u+x -print -quit)"
+          fi
+          test -x "$APKSIGNER"
+          test -x "$APKANALYZER"
+          APK="$(find app/ide-android/build/outputs/apk/debug -name '*.apk' -type f -print -quit)"
+          test -n "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/debug-apksigner.txt
+          ACTUAL_CERT="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' /tmp/debug-apksigner.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT="dd2928cff368e4ff2d61368095bb5cf3174449fdb20df67d5196d12edf1731de"
+          PACKAGE="$("$APKANALYZER" manifest application-id "$APK")"
+          VERSION_CODE="$("$APKANALYZER" manifest version-code "$APK")"
+          test "$ACTUAL_CERT" = "$EXPECTED_CERT"
+          test "$PACKAGE" = "com.tyron.code"
+          test "$VERSION_CODE" -ge 154
+          echo "Verified update APK: package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload stable-signature debug update APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: codeassist-debug-update-apk
+          path: app/ide-android/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Upload verified APK
         uses: actions/upload-artifact@v4
         with:
