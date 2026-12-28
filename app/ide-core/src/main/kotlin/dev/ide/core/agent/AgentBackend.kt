@@ -1452,8 +1452,17 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     }
                 })
                 ctx.bumpFileSystemEpoch()
+                val syncWarnings = (reply.raw["syncWarnings"] as? kotlinx.serialization.json.JsonArray)
+                    ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    .orEmpty()
+                val warningSuffix = if (syncWarnings.isEmpty()) "" else {
+                    "\n\n⚠ Workspace sync warnings:\n" + syncWarnings.joinToString("\n") { "- $it" }
+                }
                 mutateAssistant(assistantId) {
-                    it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
+                    it.copy(
+                        text = reply.text.ifBlank { "OpenCode completed the turn without a text response." } + warningSuffix,
+                        streaming = false,
+                    )
                 }
                 finishStreaming()
                 saveSession()
