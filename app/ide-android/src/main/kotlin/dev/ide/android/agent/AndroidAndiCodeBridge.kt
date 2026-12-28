@@ -275,7 +275,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
             "session.idle" -> buildJsonObject {
                 put("type", "session_status_changed")
                 put("payload", buildJsonObject {
-                    put("sessionId", event["sessionId"] ?: "")
+                    event["sessionId"]?.jsonPrimitive?.contentOrNull?.let { put("sessionId", it) }
                     put("status", "idle")
                 })
             }
@@ -283,7 +283,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                 put("type", "session_status_changed")
                 put("payload", buildJsonObject {
                     put("sessionId", event["sessionId"] ?: "")
-                    put("status", event["status"] ?: "")
+                    event["status"]?.jsonPrimitive?.contentOrNull?.let { put("status", it) }
                     event["retry"]?.let { put("retry", it) }
                 })
             }
