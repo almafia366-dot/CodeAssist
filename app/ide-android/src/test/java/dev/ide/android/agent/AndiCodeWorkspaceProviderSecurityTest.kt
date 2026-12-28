@@ -6,11 +6,12 @@ import org.junit.Test
 
 class AndiCodeWorkspaceProviderSecurityTest {
     @Test
-    fun `accepts only the AndiCode package with matching signing identity`() {
+    fun `accepts only the AndiCode package with the pinned certificate`() {
+        val certificate = "9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9"
         assertTrue(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.yugahashimoto.andcode"),
-                signaturesMatch = true,
+                certificateSha256 = setOf(certificate),
             ),
         )
     }
@@ -20,7 +21,7 @@ class AndiCodeWorkspaceProviderSecurityTest {
         assertFalse(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.example.untrusted"),
-                signaturesMatch = true,
+                certificateSha256 = setOf("9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9"),
             ),
         )
     }
@@ -30,7 +31,7 @@ class AndiCodeWorkspaceProviderSecurityTest {
         assertFalse(
             isTrustedAndiCodeCaller(
                 uidPackages = setOf("com.yugahashimoto.andcode"),
-                signaturesMatch = false,
+                certificateSha256 = setOf("00".repeat(32)),
             ),
         )
     }
