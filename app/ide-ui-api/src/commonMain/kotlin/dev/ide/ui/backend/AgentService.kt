@@ -31,6 +31,15 @@ interface AgentService {
      *  known models until a live list arrives. */
     val models: StateFlow<List<UiAgentModel>>
 
+    /** Check the reachable OpenCode server; no fixed release version is required. */
+    suspend fun checkOpenCode(): Boolean = false
+
+    /** The configured OpenCode server URL (editable; default is the local server address). */
+    fun openCodeServerUrl(): String = "http://127.0.0.1:4098"
+
+    /** Save the OpenCode server URL. */
+    fun setOpenCodeServerUrl(url: String) {}
+
     /** Fetch the current provider's model list with the configured key. */
     fun refreshModels()
 
