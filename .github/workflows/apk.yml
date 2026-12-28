@@ -170,7 +170,7 @@ jobs:
           VERSION_CODE="$("$APKANALYZER" manifest version-code "$APK")"
           test "$ACTUAL_CERT" = "$EXPECTED_CERT"
           test "$PACKAGE" = "com.tyron.code"
-          test "$VERSION_CODE" -ge 154
+          test "$VERSION_CODE" -ge 155
           echo "Verified update APK: package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload stable-signature debug update APK
