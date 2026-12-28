@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build:
-    name: assembleProfile (verified signing)
+    name: assembleProfile (development signing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,15 +71,15 @@ jobs:
             exit 1
           fi
 
-          echo "RELEASE_STORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
-          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_STORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "EXPECTED_CERT_SHA256=$EXPECTED_CERT" >> "$GITHUB_ENV"
-          echo "Persistent release keystore and pinned certificate verified."
+          echo "Persistent development keystore and pinned certificate verified."
 
-      - name: Build signed profile APK
-        run: ./gradlew :ide-android:assembleProfile -Pcodeassist.requireReleaseSigning=true --console=plain --stacktrace
+      - name: Build development-signed profile APK
+        run: ./gradlew :ide-android:assembleProfile -Pcodeassist.requireDevelopmentSigning=true --console=plain --stacktrace
 
       - name: Verify APK identity and signature
         env:
@@ -181,7 +181,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload verified profile APK
+      - name: Upload verified development profile APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
