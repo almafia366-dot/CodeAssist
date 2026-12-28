@@ -40,6 +40,12 @@ interface AgentService {
     /** Save the OpenCode server URL. */
     fun setOpenCodeServerUrl(url: String) {}
 
+    /** OpenCode server password used for HTTP Basic authentication; blank disables the Authorization header. */
+    fun openCodeServerPassword(): String = ""
+
+    /** Save the OpenCode server password. */
+    fun setOpenCodeServerPassword(password: String) {}
+
     /** Fetch the current provider's model list with the configured key. */
     fun refreshModels()
 
