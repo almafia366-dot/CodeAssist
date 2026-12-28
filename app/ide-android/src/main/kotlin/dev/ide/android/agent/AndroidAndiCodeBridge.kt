@@ -282,7 +282,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
             "session.status" -> buildJsonObject {
                 put("type", "session_status_changed")
                 put("payload", buildJsonObject {
-                    put("sessionId", event["sessionId"] ?: "")
+                    event["sessionId"]?.jsonPrimitive?.contentOrNull?.let { put("sessionId", it) }
                     event["status"]?.jsonPrimitive?.contentOrNull?.let { put("status", it) }
                     event["retry"]?.let { put("retry", it) }
                 })
