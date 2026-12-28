@@ -8,6 +8,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.content.pm.PackageManager
+import android.os.Build
 import dev.ide.android.AndroidIde
 import org.json.JSONArray
 import org.json.JSONObject
@@ -92,12 +93,35 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
         val appContext = requireNotNull(context)
         val packageManager = appContext.packageManager
         val packages = packageManager.getPackagesForUid(uid).orEmpty()
-        val signaturesMatch =
-            packageManager.checkSignatures(appContext.packageName, ANDICODE_PACKAGE) ==
-                PackageManager.SIGNATURE_MATCH
-        check(isTrustedAndiCodeCaller(packages.toSet(), signaturesMatch)) {
+        val certificateDigests = runCatching {
+            signingCertificateDigests(packageManager, ANDICODE_PACKAGE)
+        }.getOrDefault(emptySet())
+        check(isTrustedAndiCodeCaller(packages.toSet(), certificateDigests)) {
             "Only the trusted AndiCode signing identity may access the CodeAssist workspace bridge."
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signingCertificateDigests(
+        packageManager: PackageManager,
+        packageToCheck: String,
+    ): Set<String> {
+        val packageInfo =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageManager.getPackageInfo(packageToCheck, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                packageManager.getPackageInfo(packageToCheck, PackageManager.GET_SIGNATURES)
+            }
+        val signatures =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageInfo.signingInfo?.apkContentsSigners.orEmpty()
+            } else {
+                packageInfo.signatures.orEmpty()
+            }
+        return signatures.map { signature ->
+            MessageDigest.getInstance("SHA-256").digest(signature.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     private fun resolveProjectRoot(raw: String?): File {
@@ -175,7 +199,13 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
 }
 
 
+internal val TRUSTED_ANDICODE_CERTIFICATES = setOf(
+    "9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9",
+)
+
 internal fun isTrustedAndiCodeCaller(
     uidPackages: Set<String>,
-    signaturesMatch: Boolean,
-): Boolean = "com.yugahashimoto.andcode" in uidPackages && signaturesMatch
+    certificateSha256: Set<String>,
+): Boolean =
+    "com.yugahashimoto.andcode" in uidPackages &&
+        certificateSha256.any(TRUSTED_ANDICODE_CERTIFICATES::contains)
