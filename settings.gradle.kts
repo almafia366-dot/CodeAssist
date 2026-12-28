@@ -42,6 +42,11 @@ dependencyResolutionManagement {
     // Modules must not declare their own repositories; all resolution flows through here.
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        // Google-hosted Maven Central mirror for JGit: avoid transient 429 responses from repo.maven.apache.org.
+        // Keep the filter narrow; all other Central dependencies retain the normal Maven Central route.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+            content { includeModule("org.eclipse.jgit", "org.eclipse.jgit") }
+        }
         mavenCentral()
         google() // Compose Multiplatform / AndroidX artifacts
         // :kotlin-compiler-deps only: the unshaded `-for-ide` compiler and the un-relocated IntelliJ platform
@@ -101,6 +106,7 @@ gradle.rootProject {
 
 // The pure-Kotlin/JVM framework — builds and tests with no Android SDK or Compose toolchain.
 include(
+    ":gradle-worker", // isolated JVM worker that executes real Gradle builds over an authenticated HTTP boundary
     ":platform-core",
     ":platform-json", // dependency-free JSON reader/writer; multiplatform, so the store transport can use it
     ":vfs-api",
@@ -263,7 +269,7 @@ val layers = mapOf(
     ),
     // The build system. Named `build-system` rather than `build` because `build/` is the root
     // project's own Gradle output directory.
-    "build-system" to listOf("build-api", "build-engine", "jvm-build"),
+    "build-system" to listOf("build-api", "build-engine", "jvm-build", "gradle-worker"),
     // Executing project code on device: the source interpreter, the bytecode VM, and the AWT/Swing
     // surface an interpreted program draws into.
     "run" to listOf("interp-api", "interp-core", "interp-impl", "interp-compose", "jvm-interp", "jvm-vm", "jvm-vm-fixtures", "awt-toolkit"),

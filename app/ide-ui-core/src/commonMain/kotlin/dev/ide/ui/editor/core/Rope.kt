@@ -176,7 +176,9 @@ private class Leaf(val text: String) : Rope() {
     override fun get(index: Int): Char = text[index]
 
     override fun appendTo(sb: StringBuilder, start: Int, end: Int) {
-        sb.append(text, start, end)
+        // Kotlin/Native's CharSequence range-append path can allocate/copy an intermediate range.
+        // Append the leaf directly so flattening a rope stays one linear pass with no per-leaf slice.
+        for (i in start until end) sb.append(text[i])
     }
 
     override fun doSub(start: Int, end: Int): Rope =

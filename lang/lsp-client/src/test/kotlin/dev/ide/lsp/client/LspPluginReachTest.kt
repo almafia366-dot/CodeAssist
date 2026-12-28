@@ -52,9 +52,17 @@ class LspPluginReachTest {
 
         settings = """{"extraPaths":["/site-packages"]}"""
         context!!.notifyConfigurationChanged()
-        session.requestOrThrow("textDocument/hover", null, 10_000) // fence: earlier notifications are received
+        // Configuration changes are dispatched on the manager's background executor. A request sent here
+        // can overtake that task, so wait for the notification itself instead of using a request as a fence.
+        val expected = before + 1
+        val deadline = System.currentTimeMillis() + 10_000
+        while (count("workspace/didChangeConfiguration") < expected &&
+            System.currentTimeMillis() < deadline
+        ) {
+            Thread.sleep(10)
+        }
 
-        assertEquals(before + 1, count("workspace/didChangeConfiguration"), "${server.received}")
+        assertEquals(expected, count("workspace/didChangeConfiguration"), "${server.received}")
     }
 
     @Test
