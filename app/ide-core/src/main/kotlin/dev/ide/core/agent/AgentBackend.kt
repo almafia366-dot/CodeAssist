@@ -1359,9 +1359,21 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     client.createSession(root, "CodeAssist")
                 }
                 _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
+                var hasStreamedText = false
                 val reply = client.prompt(session, text, selected[0], selected[1], onEvent = { event ->
                     val type = event["type"]?.toString()?.trim('"').orEmpty()
                     val payload = event["payload"] as? kotlinx.serialization.json.JsonObject
+                    if (type == "message_part_delta") {
+                        val field = (payload?.get("field") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        val delta = (payload?.get("delta") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                        if (field == "text" && delta.isNotEmpty()) {
+                            val firstTextDelta = !hasStreamedText
+                            hasStreamedText = true
+                            mutateAssistant(assistantId) {
+                                it.copy(text = if (firstTextDelta) delta else it.text + delta, streaming = true)
+                            }
+                        }
+                    }
                     when (type) {
                         "permission_asked" -> {
                             val request = payload
@@ -1418,7 +1430,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                         }
                     }
                     val status = when (type) {
-                        "message_part_delta", "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
+                        "message_part_delta" -> null
+                        "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
                         "permission_asked" -> "AndiCode is waiting for tool approval in AndiCode."
                         "question_asked" -> "AndiCode is waiting for an answer in AndiCode."
                         "session_status_changed" -> when (payload?.get("status")?.toString()?.trim('"')) {
@@ -1434,7 +1447,9 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                         "session_error" -> "AndiCode reported an execution error."
                         else -> null
                     }
-                    if (status != null) mutateAssistant(assistantId) { it.copy(text = status, streaming = true) }
+                    if (status != null && !hasStreamedText) {
+                        mutateAssistant(assistantId) { it.copy(text = status, streaming = true) }
+                    }
                 })
                 ctx.bumpFileSystemEpoch()
                 mutateAssistant(assistantId) {
