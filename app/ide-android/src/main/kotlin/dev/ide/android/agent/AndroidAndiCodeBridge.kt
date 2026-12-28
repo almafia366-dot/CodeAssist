@@ -264,13 +264,32 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
                 put("type", "message_part_delta")
                 put("payload", event)
             }
+            "message.part.updated" -> buildJsonObject {
+                put("type", "message_part_updated")
+                put("payload", event["part"] ?: event)
+            }
             "message.updated" -> buildJsonObject {
                 put("type", "message_updated")
                 put("payload", event)
             }
             "session.idle" -> buildJsonObject {
                 put("type", "session_status_changed")
-                put("payload", buildJsonObject { put("status", "idle") })
+                put("payload", buildJsonObject {
+                    put("sessionId", event["sessionId"] ?: "")
+                    put("status", "idle")
+                })
+            }
+            "session.status" -> buildJsonObject {
+                put("type", "session_status_changed")
+                put("payload", buildJsonObject {
+                    put("sessionId", event["sessionId"] ?: "")
+                    put("status", event["status"] ?: "")
+                    event["retry"]?.let { put("retry", it) }
+                })
+            }
+            "session.error" -> buildJsonObject {
+                put("type", "session_error")
+                put("payload", event)
             }
             "permission.asked" -> buildJsonObject {
                 put("type", "permission_asked")
