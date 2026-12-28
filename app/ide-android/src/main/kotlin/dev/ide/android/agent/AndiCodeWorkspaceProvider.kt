@@ -200,7 +200,7 @@ class AndiCodeWorkspaceProvider : ContentProvider() {
 
 
 internal val TRUSTED_ANDICODE_CERTIFICATES = setOf(
-    "9ba20961f9d9e14cc3bdf1f75ff14aecdb3ba83fbca506cfc279997ce5a6a8a9",
+    "9e1a97023fe651a1168a067f40d8a29ccdf82b5072f6515739ad5c3466526a71",
 )
 
 internal fun isTrustedAndiCodeCaller(
