@@ -179,10 +179,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload verified APK
+      - name: Upload verified profile APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: codeassist-profile-apk
           path: app/ide-android/build/outputs/apk/profile/*.apk
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 30
