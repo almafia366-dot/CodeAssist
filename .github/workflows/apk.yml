@@ -132,18 +132,18 @@ jobs:
 
       # The installed baseline is the stable debug identity, not the separate release/profile key.
       # Keep producing this exact signing identity so the APK can update the existing installation.
-      - name: Restore stable CodeAssist debug signing identity
+      - name: Inspect baseline CodeAssist debug signing environment
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.android"
-          install -m 600 app/ide-android/src/main/assets/debug.keystore "$HOME/.android/debug.keystore"
-          ACTUAL_DEBUG_CERT="$(keytool -exportcert -alias androiddebugkey -keystore "$HOME/.android/debug.keystore" -storepass android | sha256sum | awk '{print $1}')"
-          EXPECTED_DEBUG_CERT="dd2928cff368e4ff2d61368095bb5cf3174449fdb20df67d5196d12edf1731de"
-          if [ "$ACTUAL_DEBUG_CERT" != "$EXPECTED_DEBUG_CERT" ]; then
-            echo "::error::Stable CodeAssist debug certificate changed. Refusing to build an update APK."
-            exit 1
-          fi
-          echo "Stable installed-app debug signing identity verified: $ACTUAL_DEBUG_CERT"
+          echo "HOME=$HOME"
+          echo "ANDROID_USER_HOME=${ANDROID_USER_HOME:-<unset>}"
+          for KEYSTORE in "$HOME/.android/debug.keystore" "${ANDROID_USER_HOME:-$HOME/.android}/debug.keystore"; do
+            if [ -f "$KEYSTORE" ]; then
+              echo "Found debug keystore: $KEYSTORE"
+              keytool -exportcert -alias androiddebugkey -keystore "$KEYSTORE" -storepass android 2>/dev/null | sha256sum
+            fi
+          done
+          echo "The built APK is verified against the exact installed baseline certificate below."
 
       - name: Build stable-signature debug update APK
         run: ./gradlew :ide-android:assembleDebug --console=plain --stacktrace
