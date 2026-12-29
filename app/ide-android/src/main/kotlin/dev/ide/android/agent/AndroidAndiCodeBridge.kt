@@ -47,7 +47,9 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
     }
 
     override suspend fun models(): List<AndiCodeBridge.ModelChoice> {
-        val value = request(OP_MODELS)
+        // AndiCode may spend up to 45 seconds enumerating the OpenCode 1.x model catalog.
+        // Keep this request alive longer than the provider-side command timeout.
+        val value = request(OP_MODELS, timeoutMs = MODELS_TIMEOUT_MS)
         val catalog = value.asObject()
         val providers = catalog["all"]?.jsonArray
             ?: catalog["providers"]?.jsonArray
@@ -334,6 +336,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         const val OP_REJECT_QUESTION = "reject_question"
         const val OP_PROMPT = "prompt"
         const val REQUEST_TIMEOUT_MS = 30_000L
+        const val MODELS_TIMEOUT_MS = 75_000L
         const val PROMPT_TIMEOUT_MS = 10 * 60 * 1000L
         const val WORKSPACE_SYNC_TIMEOUT_MS = 10 * 60 * 1000L
     }
