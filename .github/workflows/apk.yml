@@ -79,15 +79,20 @@ jobs:
           set -euo pipefail
           APK="$(find app/ide-android/build/outputs/apk/profile -name '*.apk' -type f -print -quit)"
           test -n "$APK"
-          apksigner verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
           ACTUAL_CERT="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' /tmp/apksigner.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           if [ -z "$ACTUAL_CERT" ] || [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
             echo "::error::APK signing certificate mismatch. Refusing to upload this APK."
             exit 1
           fi
-          PACKAGE="$(apkanalyzer manifest application-id "$APK")"
-          VERSION_CODE="$(apkanalyzer manifest version-code "$APK")"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n1)"
+          VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" | head -n1)"
           test "$PACKAGE" = "com.tyron.code"
           test "$VERSION_CODE" -ge 155
           echo "Verified package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT"
