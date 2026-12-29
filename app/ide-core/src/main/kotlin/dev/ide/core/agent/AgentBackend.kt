@@ -100,6 +100,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         get() = OpenCodeClient(
             baseUrl = pref("openCodeServerUrl") ?: OpenCodeClient.DEFAULT_BASE_URL,
             password = pref("openCodeServerPassword").orEmpty(),
+            bridge = ctx.andiCodeBridge,
         )
     /**
      * CodeAssist Free AI, when the launcher wired it (a Supabase config and sign-in exist). Resolved like the store
@@ -215,6 +216,15 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
 
     @Volatile
     private var pendingQuestion: CompletableDeferred<List<List<String>>?>? = null
+    private data class PendingAndiCodeQuestion(val uiId: Int, val requestId: String, val directory: String)
+    private data class PendingAndiCodePermission(
+        val uiId: Int,
+        val sessionId: String,
+        val requestId: String,
+        val canAlwaysAllow: Boolean,
+    )
+    @Volatile private var pendingAndiCodeQuestion: PendingAndiCodeQuestion? = null
+    @Volatile private var pendingAndiCodePermission: PendingAndiCodePermission? = null
     private val questionIds = AtomicInteger()
 
     /** Waits like the permission gate: Stop cancels the turn, and the `finally` takes the card down. */
@@ -240,6 +250,21 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun answerQuestion(id: Int, answers: List<List<String>>?) {
+        val bridgeQuestion = pendingAndiCodeQuestion
+        if (bridgeQuestion?.uiId == id) {
+            pendingAndiCodeQuestion = null
+            _questionRequest.value = null
+            scope.launch {
+                runCatching {
+                    if (answers == null) {
+                        openCode.rejectQuestion(bridgeQuestion.requestId, bridgeQuestion.directory)
+                    } else {
+                        openCode.answerQuestion(bridgeQuestion.requestId, bridgeQuestion.directory, answers)
+                    }
+                }.onFailure { appendError("Could not send the answer to AndiCode: ${it.message ?: "bridge request failed"}") }
+            }
+            return
+        }
         if (_questionRequest.value?.id == id) pendingQuestion?.complete(answers)
     }
 
@@ -1100,6 +1125,27 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
     }
 
     override fun answerPermission(id: Int, decision: UiAgentPermissionDecision) {
+        val bridgePermission = pendingAndiCodePermission
+        if (bridgePermission?.uiId == id) {
+            pendingAndiCodePermission = null
+            _permissionRequest.value = null
+            val response = when (decision) {
+                UiAgentPermissionDecision.DENY -> "reject"
+                UiAgentPermissionDecision.ALLOW_ONCE -> "once"
+                UiAgentPermissionDecision.ALLOW_SESSION -> if (bridgePermission.canAlwaysAllow) "always" else "once"
+            }
+            scope.launch {
+                runCatching {
+                    openCode.respondPermission(
+                        bridgePermission.sessionId,
+                        bridgePermission.requestId,
+                        response,
+                        remember = decision == UiAgentPermissionDecision.ALLOW_SESSION && bridgePermission.canAlwaysAllow,
+                    )
+                }.onFailure { appendError("Could not send the permission decision to AndiCode: ${it.message ?: "bridge request failed"}") }
+            }
+            return
+        }
         when (decision) {
             UiAgentPermissionDecision.DENY -> pendingPermission?.complete(false)
             UiAgentPermissionDecision.ALLOW_ONCE -> pendingPermission?.complete(true)
@@ -1130,6 +1176,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         sessionAllowAll = false
         _permissionRequest.value = null
         _questionRequest.value = null
+        pendingAndiCodePermission = null
+        pendingAndiCodeQuestion = null
         _chatState.value = UiAgentChatState()
     }
 
@@ -1138,8 +1186,8 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (selectedProviderId() == OPENCODE) {
             val root = ctx.servicesOrNull?.workspaceRoot
             val sessionId = _chatState.value.sessionId
-                ?.takeIf { it.startsWith("opencode:") }
-                ?.removePrefix("opencode:")
+                ?.takeIf { it.startsWith("andicode:") }
+                ?.removePrefix("andicode:")
                 ?.takeIf { it.isNotBlank() && it != "pending" }
             if (root != null && sessionId != null) {
                 scope.launch {
@@ -1150,6 +1198,16 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             }
         }
         pendingPermission?.complete(false)
+        pendingAndiCodePermission?.let { pending ->
+            pendingAndiCodePermission = null
+            _permissionRequest.value = null
+            scope.launch { runCatching { openCode.respondPermission(pending.sessionId, pending.requestId, "reject", false) } }
+        }
+        pendingAndiCodeQuestion?.let { pending ->
+            pendingAndiCodeQuestion = null
+            _questionRequest.value = null
+            scope.launch { runCatching { openCode.rejectQuestion(pending.requestId, pending.directory) } }
+        }
         finishStreaming()
     }
 
@@ -1280,7 +1338,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
             appendError("Choose an OpenCode model first. Open the provider settings and fetch its models.")
             return
         }
-        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("opencode:") }?.removePrefix("opencode:")
+        val existingId = _chatState.value.sessionId?.takeIf { it.startsWith("andicode:") }?.removePrefix("andicode:")
         val userId = msgIds.incrementAndGet()
         val assistantId = msgIds.incrementAndGet()
         _chatState.update { state ->
@@ -1289,7 +1347,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                     UiAgentMessage(userId, UiAgentRole.USER, text) +
                     UiAgentMessage(assistantId, UiAgentRole.ASSISTANT, streaming = true),
                 busy = true,
-                sessionId = state.sessionId ?: "opencode:pending",
+                sessionId = state.sessionId ?: "andicode:pending",
             )
         }
         job = scope.launch {
@@ -1300,10 +1358,111 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
                 } else {
                     client.createSession(root, "CodeAssist")
                 }
-                _chatState.update { it.copy(sessionId = "opencode:${session.id}") }
-                val reply = client.prompt(session, text, selected[0], selected[1])
+                _chatState.update { it.copy(sessionId = "andicode:${session.id}") }
+                var hasStreamedText = false
+                val reply = client.prompt(session, text, selected[0], selected[1], onEvent = { event ->
+                    val type = event["type"]?.toString()?.trim('"').orEmpty()
+                    val payload = event["payload"] as? kotlinx.serialization.json.JsonObject
+                    if (type == "message_part_delta") {
+                        val field = (payload?.get("field") as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        val delta = (payload?.get("delta") as? kotlinx.serialization.json.JsonPrimitive)?.content.orEmpty()
+                        if (field == "text" && delta.isNotEmpty()) {
+                            val firstTextDelta = !hasStreamedText
+                            hasStreamedText = true
+                            mutateAssistant(assistantId) {
+                                it.copy(text = if (firstTextDelta) delta else it.text + delta, streaming = true)
+                            }
+                        }
+                    }
+                    when (type) {
+                        "permission_asked" -> {
+                            val request = payload
+                            val requestId = request?.get("id")?.toString()?.trim('"').orEmpty()
+                            if (request != null && requestId.isNotBlank()) {
+                                val uiId = permIds.incrementAndGet()
+                                val permission = request["permission"]?.toString()?.trim('"').orEmpty().ifBlank { "tool" }
+                                val patterns = (request["patterns"] as? kotlinx.serialization.json.JsonArray)
+                                    ?.map { it.toString().trim('"') }.orEmpty()
+                                val canAlways = request["canAlwaysAllow"]?.toString()?.toBooleanStrictOrNull() ?: true
+                                pendingAndiCodePermission = PendingAndiCodePermission(uiId, session.id, requestId, canAlways)
+                                _permissionRequest.value = UiAgentPermissionRequest(
+                                    uiId,
+                                    permission,
+                                    "AndiCode requests permission for: $permission",
+                                    patterns.joinToString("\n").ifBlank { null },
+                                )
+                            }
+                        }
+                        "question_asked" -> {
+                            val request = payload
+                            val requestId = request?.get("id")?.toString()?.trim('"').orEmpty()
+                            val rawQuestions = request?.get("questions") as? kotlinx.serialization.json.JsonArray
+                            if (request != null && requestId.isNotBlank() && rawQuestions != null) {
+                                val questions = rawQuestions.mapNotNull { raw ->
+                                    val item = raw as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                                    val prompt = item["question"]?.toString()?.trim('"').orEmpty()
+                                    if (prompt.isBlank()) return@mapNotNull null
+                                    val options = (item["options"] as? kotlinx.serialization.json.JsonArray)
+                                        ?.mapNotNull { optionRaw ->
+                                            val option = optionRaw as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                                            val label = option["label"]?.toString()?.trim('"').orEmpty()
+                                            if (label.isBlank()) null else dev.ide.ui.backend.UiAgentQuestionOption(
+                                                label,
+                                                option["description"]?.toString()?.trim('"').orEmpty(),
+                                            )
+                                        }.orEmpty()
+                                    dev.ide.ui.backend.UiAgentQuestion(
+                                        prompt,
+                                        item["header"]?.toString()?.trim('"').orEmpty(),
+                                        options,
+                                        item["multiple"]?.toString()?.toBooleanStrictOrNull() ?: false,
+                                    )
+                                }
+                                if (questions.isNotEmpty()) {
+                                    val uiId = questionIds.incrementAndGet()
+                                    val directory = request["directory"]?.toString()?.trim('"')
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: root.toAbsolutePath().normalize().toString()
+                                    pendingAndiCodeQuestion = PendingAndiCodeQuestion(uiId, requestId, directory)
+                                    _questionRequest.value = dev.ide.ui.backend.UiAgentQuestionRequest(uiId, questions)
+                                }
+                            }
+                        }
+                    }
+                    val status = when (type) {
+                        "message_part_delta" -> null
+                        "message_part_updated", "message_updated" -> "AndiCode is generating a response…"
+                        "permission_asked" -> "AndiCode is waiting for tool approval in AndiCode."
+                        "question_asked" -> "AndiCode is waiting for an answer in AndiCode."
+                        "session_status_changed" -> when (payload?.get("status")?.toString()?.trim('"')) {
+                            "busy" -> "AndiCode is working on the project…"
+                            "idle" -> "AndiCode is finishing the response…"
+                            "retry" -> {
+                                val reason = (payload?.get("retry") as? kotlinx.serialization.json.JsonObject)
+                                    ?.get("message")?.toString()?.trim('"')?.takeIf(String::isNotBlank)
+                                reason?.let { "AndiCode is retrying: $it" } ?: "AndiCode is retrying the model request…"
+                            }
+                            else -> null
+                        }
+                        "session_error" -> "AndiCode reported an execution error."
+                        else -> null
+                    }
+                    if (status != null && !hasStreamedText) {
+                        mutateAssistant(assistantId) { it.copy(text = status, streaming = true) }
+                    }
+                })
+                ctx.bumpFileSystemEpoch()
+                val syncWarnings = (reply.raw["syncWarnings"] as? kotlinx.serialization.json.JsonArray)
+                    ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                    .orEmpty()
+                val warningSuffix = if (syncWarnings.isEmpty()) "" else {
+                    "\n\n⚠ Workspace sync warnings:\n" + syncWarnings.joinToString("\n") { "- $it" }
+                }
                 mutateAssistant(assistantId) {
-                    it.copy(text = reply.text.ifBlank { "OpenCode completed the turn without a text response." }, streaming = false)
+                    it.copy(
+                        text = reply.text.ifBlank { "OpenCode completed the turn without a text response." } + warningSuffix,
+                        streaming = false,
+                    )
                 }
                 finishStreaming()
                 saveSession()
@@ -1433,7 +1592,7 @@ internal class AgentBackend(private val ctx: BackendContext) : AgentService {
         if (creatingApp) return
         val state = _chatState.value
         val id = state.sessionId ?: return
-        val history = if (id.startsWith("opencode:")) emptyList() else loop?.snapshot() ?: return
+        val history = if (id.startsWith("andicode:")) emptyList() else loop?.snapshot() ?: return
         val root = ctx.servicesOrNull?.workspaceRoot ?: return
         val saved = runCatching { sessionStore.save(id, state.messages, history) }.getOrNull() ?: return
         runCatching { recentChatIndex.record(root, saved) }

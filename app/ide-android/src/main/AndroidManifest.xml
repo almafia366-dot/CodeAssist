@@ -12,6 +12,8 @@
          visible; the installer already sees what it installs, but declaring the MAIN/LAUNCHER query makes
          that resolution robust (and is the standard fix for getLaunchIntentForPackage returning null). -->
     <queries>
+        <!-- AndiCode runtime bridge: explicit Messenger service binding. -->
+        <package android:name="com.yugahashimoto.andcode" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -397,6 +399,11 @@
                     android:name="com.unity3d.services.core.configuration.AdsSdkInitializer"
                     tools:node="remove" />
         </provider>
+        <provider
+                android:name=".agent.AndiCodeWorkspaceProvider"
+                android:authorities="com.tyron.code.andicode.workspace"
+                android:exported="true"
+                android:grantUriPermissions="false" />
     </application>
 
 </manifest>

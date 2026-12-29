@@ -6,9 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Distribution builds use the persistent release key, never the per-runner debug key.
-# If the key or its pinned certificate fingerprint is unavailable, the job fails before
-# building/uploading an APK.
+# Development update builds use the explicitly pinned development keystore.
+# If the key or its pinned certificate fingerprint is unavailable, the job fails closed.
 env:
   JAVA_VERSION: "25"
 
@@ -18,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    name: assembleProfile (verified signing)
+    name: assembleProfile (development signing)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +44,7 @@ jobs:
       - name: Compile Android instrumentation tests
         run: ./gradlew :ide-android:compileDebugAndroidTestKotlin --console=plain --stacktrace
 
-      - name: Require persistent signing identity
+      - name: Require and verify persistent signing identity
         env:
           KEYSTORE_BASE64: ${{ secrets.CODEASSIST_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -63,26 +62,58 @@ jobs:
           mkdir -p keystore
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > keystore/release.jks
           test -s keystore/release.jks
-          echo "RELEASE_STORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
-          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          echo "EXPECTED_CERT_SHA256=$EXPECTED_CERT_SHA256" >> "$GITHUB_ENV"
 
-      - name: Build signed profile APK
-        run: ./gradlew :ide-android:assembleProfile -Pcodeassist.requireReleaseSigning=true --console=plain --stacktrace
+          EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          KEYSTORE_CERT="$(keytool -exportcert -alias "$KEY_ALIAS" -keystore keystore/release.jks -storepass "$STORE_PASSWORD" | sha256sum | awk '{print $1}')"
+          if [ -z "$EXPECTED_CERT" ] || [ "$KEYSTORE_CERT" != "$EXPECTED_CERT" ]; then
+            echo "::error::Release keystore certificate does not match CODEASSIST_SIGNING_CERT_SHA256. Refusing to build."
+            exit 1
+          fi
+
+          echo "DEVELOPMENT_STORE_FILE=keystore/release.jks" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "DEVELOPMENT_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "EXPECTED_CERT_SHA256=$EXPECTED_CERT" >> "$GITHUB_ENV"
+          echo "Persistent development keystore and pinned certificate verified."
+
+      - name: Build development-signed profile APK
+        run: ./gradlew :ide-android:assembleProfile -Pcodeassist.requireDevelopmentSigning=true --console=plain --stacktrace
 
       - name: Verify APK identity and signature
         env:
           EXPECTED_CERT_SHA256: ${{ secrets.CODEASSIST_SIGNING_CERT_SHA256 }}
         run: |
           set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK root is unavailable; refusing to upload."
+            exit 1
+          fi
+
+          APKSIGNER="$SDK_ROOT/build-tools/36.0.0/apksigner"
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Expected apksigner was not found at $APKSIGNER"
+            exit 1
+          fi
+
+          APKANALYZER=""
+          for candidate in "$SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer" "$SDK_ROOT/tools/bin/apkanalyzer"; do
+            if [ -x "$candidate" ]; then
+              APKANALYZER="$candidate"
+              break
+            fi
+          done
+          if [ -z "$APKANALYZER" ]; then
+            APKANALYZER="$(find "$SDK_ROOT/cmdline-tools" -type f -name apkanalyzer -perm -u+x -print -quit 2>/dev/null || true)"
+          fi
+          if [ -z "$APKANALYZER" ] || [ ! -x "$APKANALYZER" ]; then
+            echo "::error::apkanalyzer was not found in the installed Android SDK; refusing to upload."
+            exit 1
+          fi
+
           APK="$(find app/ide-android/build/outputs/apk/profile -name '*.apk' -type f -print -quit)"
           test -n "$APK"
-          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          test -x "$APKSIGNER"
-          test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs "$APK" | tee /tmp/apksigner.txt
           ACTUAL_CERT="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' /tmp/apksigner.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
           EXPECTED_CERT="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
@@ -90,17 +121,17 @@ jobs:
             echo "::error::APK signing certificate mismatch. Refusing to upload this APK."
             exit 1
           fi
-          BADGING="$("$AAPT" dump badging "$APK")"
-          PACKAGE="$(printf '%s\n' "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n1)"
-          VERSION_CODE="$(printf '%s\n' "$BADGING" | sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" | head -n1)"
+
+          PACKAGE="$("$APKANALYZER" manifest application-id "$APK")"
+          VERSION_CODE="$("$APKANALYZER" manifest version-code "$APK")"
           test "$PACKAGE" = "com.tyron.code"
           test "$VERSION_CODE" -ge 155
           echo "Verified package=$PACKAGE versionCode=$VERSION_CODE certificate=$ACTUAL_CERT"
 
-      - name: Upload verified APK
+      - name: Upload verified update APK
         uses: actions/upload-artifact@v4
         with:
-          name: codeassist-profile-apk
+          name: codeassist-update-apk
           path: app/ide-android/build/outputs/apk/profile/*.apk
           if-no-files-found: error
           retention-days: 30

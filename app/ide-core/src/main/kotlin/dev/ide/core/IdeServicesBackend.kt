@@ -121,6 +121,7 @@ class IdeServicesBackend(
      * phone takes past the service-start ANR deadline. Builds stay in-process until then. Defaults to `true`.
      */
     private val separateProcessAffordable: () -> Boolean = { true },
+    override val andiCodeBridge: dev.ide.core.agent.AndiCodeBridge? = null,
 ) : IdeBackend, LayoutPreviewBackend, BackendContext {
 
     /** Opt-in usage analytics, resolved from the application service container (the on-device host registers a
