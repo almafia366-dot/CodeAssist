@@ -10,6 +10,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
+import java.awt.EventQueue
 import dev.ide.ui.backend.UiAgentMessage
 import dev.ide.ui.backend.UiAgentRole
 import dev.ide.ui.backend.UiAgentSegment
@@ -60,9 +61,18 @@ class TranscriptScrollTest {
             }
         }
         var time = 0L
+        fun onComposeThread(block: () -> Unit) {
+            if (EventQueue.isDispatchThread()) {
+                block()
+            } else {
+                EventQueue.invokeAndWait(block)
+            }
+        }
         fun frames(count: Int = 40) {
-            Snapshot.sendApplyNotifications()
-            repeat(count) { time += 16_666_667L; scene.render(time) }
+            onComposeThread {
+                Snapshot.sendApplyNotifications()
+                repeat(count) { time += 16_666_667L; scene.render(time) }
+            }
         }
         fun update(next: List<UiAgentMessage>) { messages = next; frames() }
         try {
@@ -77,7 +87,9 @@ class TranscriptScrollTest {
 
             // The reader scrolls back to read; more streaming text must not pull the view down.
             repeat(6) {
-                scene.sendPointerEvent(PointerEventType.Scroll, Offset(400f, 900f), scrollDelta = Offset(0f, -10f))
+                onComposeThread {
+                    scene.sendPointerEvent(PointerEventType.Scroll, Offset(400f, 900f), scrollDelta = Offset(0f, -10f))
+                }
                 frames(6)
             }
             frames(60)
@@ -90,7 +102,7 @@ class TranscriptScrollTest {
             update(messages + UiAgentMessage(3, UiAgentRole.USER, text = "Thanks.") + turn(4, 2))
             assertFalse(state.canScrollForward, "a sent message returns to the end")
         } finally {
-            scene.close()
+            onComposeThread { scene.close() }
         }
     }
 }

@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
  * only their own concern's methods.
  */
 internal interface BackendContext {
+    /** Optional host IPC connection to the AndiCode runtime. Desktop/tests leave it absent. */
+    val andiCodeBridge: dev.ide.core.agent.AndiCodeBridge? get() = null
+
     /** The active engine; throws when no project is open (only editor-reachable services use it). */
     val services: IdeServices
 

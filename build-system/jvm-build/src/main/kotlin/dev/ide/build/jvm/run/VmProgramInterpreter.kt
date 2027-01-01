@@ -18,6 +18,7 @@ import dev.ide.jvm.VmMethodView
 import dev.ide.jvm.interpretedConstructors
 import dev.ide.jvm.interpretedMethods
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -112,7 +113,7 @@ class VmProgramInterpreter(
                 // Wakes on cancellation (Stop): ask the VM to unwind every thread's instruction loop and
                 // interrupt the whole group (main + any thread the program started) so a blocked stdin read,
                 // sleep, wait, or join returns too, then give them a moment to finish.
-                val killer = launch {
+                val killer = launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         awaitCancellation()
                     } finally {

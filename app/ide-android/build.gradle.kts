@@ -649,7 +649,7 @@ android {
         minSdk = 26
         targetSdk = 36
         // versionCode must exceed the last published release (the previous-codebase app reached ~29).
-        versionCode = 155
+        versionCode = 156
         versionName = "3.58.2"
         // connectedAndroidTest harness (the on-device Kotlin-compiler discovery spike).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -783,28 +783,40 @@ android {
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("lang/kotlin-syntax/testData"))
     sourceSets.getByName("androidTest").assets.srcDir(rootProject.file("lang/lang-kotlin/parity"))
 
-    // Release signing, never committed. Resolution order per field: keystore.properties (gitignored,
-    // alongside this build script) → Gradle property (-PRELEASE_*) → env var (RELEASE_*). With no keystore
-    // the release build is left unsigned — fine for Play, which re-signs with the managed app key (you
-    // upload an AAB signed with your upload key). See keystore.properties.example.
+    // Production release signing is separate and is never populated by the development CI secrets.
+    // The persistent development identity is intentionally scoped to the local/CI profile variant only.
     signingConfigs {
         val keystoreProps = Properties().apply {
             val f = rootProject.file("keystore.properties")
             if (f.exists()) f.inputStream().use { load(it) }
         }
-        // storeFile is resolved relative to the repo root so a relative path in keystore.properties works
-        // regardless of where Gradle is invoked from.
         fun signingValue(key: String, prop: String, env: String): String? =
             keystoreProps.getProperty(key) ?: (findProperty(prop) as String?) ?: System.getenv(env)
 
-        val storePath = signingValue("storeFile", "RELEASE_STORE_FILE", "RELEASE_STORE_FILE")
-        val storeFileResolved = storePath?.let { rootProject.file(it) }
-        if (storeFileResolved != null && storeFileResolved.exists()) {
+        val releasePath = signingValue("storeFile", "RELEASE_STORE_FILE", "RELEASE_STORE_FILE")
+        val releaseFile = releasePath?.let { rootProject.file(it) }
+        if (releaseFile != null && releaseFile.exists()) {
             create("release") {
-                storeFile = storeFileResolved
+                storeFile = releaseFile
                 storePassword = signingValue("storePassword", "RELEASE_STORE_PASSWORD", "RELEASE_STORE_PASSWORD")
                 keyAlias = signingValue("keyAlias", "RELEASE_KEY_ALIAS", "RELEASE_KEY_ALIAS")
                 keyPassword = signingValue("keyPassword", "RELEASE_KEY_PASSWORD", "RELEASE_KEY_PASSWORD")
+            }
+        }
+
+        // Development signing deliberately ignores keystore.properties, which may contain a
+        // production identity. It can only be supplied through DEVELOPMENT_* Gradle properties/env.
+        fun developmentValue(prop: String, env: String): String? =
+            (findProperty(prop) as String?) ?: System.getenv(env)
+
+        val developmentPath = developmentValue("DEVELOPMENT_STORE_FILE", "DEVELOPMENT_STORE_FILE")
+        val developmentFile = developmentPath?.let { rootProject.file(it) }
+        if (developmentFile != null && developmentFile.exists()) {
+            create("development") {
+                storeFile = developmentFile
+                storePassword = developmentValue("DEVELOPMENT_STORE_PASSWORD", "DEVELOPMENT_STORE_PASSWORD")
+                keyAlias = developmentValue("DEVELOPMENT_KEY_ALIAS", "DEVELOPMENT_KEY_ALIAS")
+                keyPassword = developmentValue("DEVELOPMENT_KEY_PASSWORD", "DEVELOPMENT_KEY_PASSWORD")
             }
         }
     }
@@ -839,19 +851,17 @@ android {
         // :ide-android-e2e tests; only the signing and the ad ids differ.
         create("profile") {
             initWith(getByName("release"))
-            // CI distribution builds must never silently fall back to the runner's ephemeral debug key.
-            // That key changes between GitHub-hosted runners and makes the APK impossible to install as
-            // an update over the previously distributed build.
-            val releaseSigning = signingConfigs.findByName("release")
-            if (providers.gradleProperty("codeassist.requireReleaseSigning").orNull == "true" &&
-                releaseSigning == null
+            // CI development builds must use the dedicated development identity, never the production key.
+            val developmentSigning = signingConfigs.findByName("development")
+            if (providers.gradleProperty("codeassist.requireDevelopmentSigning").orNull == "true" &&
+                developmentSigning == null
             ) {
                 throw GradleException(
-                    "A release keystore is required for a distributable profile APK. " +
-                        "Configure RELEASE_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD; refusing debug signing."
+                    "A development keystore is required for the profile APK. " +
+                        "Configure DEVELOPMENT_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD; refusing fallback signing."
                 )
             }
-            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
+            signingConfig = developmentSigning ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             // Lets the shell attach simpleperf, Perfetto heap/CPU profiling and `am profile` to this
             // non-debuggable build without the debuggable slowdown.
@@ -1343,6 +1353,8 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.androidx.work.runtime)
     implementation(libs.kotlinx.coroutines.core)
+    // Messenger bridge payloads are encoded with kotlinx.serialization JSON.
+    implementation(libs.kotlinx.serialization.json)
 
     // The on-device Kotlin interpreter (:interp-core) + its Compose bridge/render surface (:interp-compose,
     // dev.ide.interp.compose — KMP, re-exporting :interp-core): drives a ResolvedTree against the real
