@@ -47,24 +47,29 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
     }
 
     override suspend fun models(): List<AndiCodeBridge.ModelChoice> {
-        // AndiCode may spend up to 45 seconds enumerating the OpenCode 1.x model catalog.
-        // Keep this request alive longer than the provider-side command timeout.
+        // The provider catalog may require a cold OpenCode start. AndiCode now fetches its
+        // independent HTTP and CLI catalogs concurrently, but keep enough headroom for a cold
+        // device and large provider configurations.
         val value = request(OP_MODELS, timeoutMs = MODELS_TIMEOUT_MS)
-        val catalog = value.asObject()
-        val providers = catalog["all"]?.jsonArray
-            ?: catalog["providers"]?.jsonArray
-            ?: (value as? JsonArray)
+        val catalog = value as? JsonObject
+        val providers = catalog?.get("all") as? JsonArray
+            ?: catalog?.get("providers") as? JsonArray
+            ?: value as? JsonArray
             ?: JsonArray(emptyList())
-        return providers.flatMap { providerValue ->
-            val provider = providerValue.jsonObject
-            val providerId = provider["id"]?.jsonPrimitive?.contentOrNull ?: return@flatMap emptyList()
-            val providerName = provider["name"]?.jsonPrimitive?.contentOrNull ?: providerId
-            val models = provider["models"] as? JsonObject ?: return@flatMap emptyList()
-            models.map { (modelId, modelValue) ->
-                val modelName = modelValue.jsonObject["name"]?.jsonPrimitive?.contentOrNull ?: modelId
+        return providers.mapNotNull { providerValue ->
+            val provider = providerValue as? JsonObject ?: return@mapNotNull null
+            val providerId = provider["id"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            val providerName = provider["name"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                ?: providerId
+            val models = provider["models"] as? JsonObject ?: return@mapNotNull null
+            models.mapNotNull { (modelId, modelValue) ->
+                val model = modelValue as? JsonObject ?: return@mapNotNull null
+                val modelName = model["name"]?.jsonPrimitive?.contentOrNull?.takeIf(String::isNotBlank)
+                    ?: modelId
                 AndiCodeBridge.ModelChoice("$providerId/$modelId", "$providerName · $modelName")
             }
-        }.sortedBy { it.name.lowercase() }
+        }.flatten().distinctBy { it.id }.sortedBy { it.name.lowercase() }
     }
 
     override suspend fun createSession(directory: String, title: String?): AndiCodeBridge.Session {
@@ -336,7 +341,7 @@ internal class AndroidAndiCodeBridge(context: Context) : AndiCodeBridge {
         const val OP_REJECT_QUESTION = "reject_question"
         const val OP_PROMPT = "prompt"
         const val REQUEST_TIMEOUT_MS = 30_000L
-        const val MODELS_TIMEOUT_MS = 75_000L
+        const val MODELS_TIMEOUT_MS = 120_000L
         const val PROMPT_TIMEOUT_MS = 10 * 60 * 1000L
         const val WORKSPACE_SYNC_TIMEOUT_MS = 10 * 60 * 1000L
     }
